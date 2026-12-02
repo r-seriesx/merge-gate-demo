@@ -313,6 +313,26 @@ test('規則9 略過根目錄契約檔 → exit 0', () => {
   }
 });
 
+test('規則9 NUL 分隔非 ASCII 與含引號檔名 → exit 1', () => {
+  const head = join(ROOT, 'rule9-unicode-name', 'head');
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-changed-nul-'));
+  const changed = join(tmp, 'changed.txt');
+  writeFileSync(
+    changed,
+    Buffer.from('src/features/中文.js\0src/features/say"hi.js\0', 'utf8'),
+  );
+  try {
+    assertCase(
+      'rule9-unicode-name',
+      runGuard(head, { branch: 'feat/F-001', changed }),
+      1,
+      { ruleN: 9, tokenRe: /F-002/ },
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('規則9 略過 testdata 路徑與非 src/features → exit 0', () => {
   const head = join(ROOT, 'rule9-branch-ok', 'head');
   const tmp = mkdtempSync(join(tmpdir(), 'guard-changed-'));

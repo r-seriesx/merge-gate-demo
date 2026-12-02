@@ -156,6 +156,11 @@ export function assertGateYml(y, opts = {}) {
   assert.match(ifPart, /--branch\b/, 'PR 路徑缺 --branch');
   assert.match(ifPart, /--changed\b/, 'PR 路徑缺 --changed');
   assert.match(
+    ifPart,
+    /git\s+-c\s+core\.quotePath=false\s+diff\s+--name-only\s+-z\b/,
+    '變更清單須用 quotePath=false 與 -z',
+  );
+  assert.match(
     elsePart,
     /^[ \t]*node\s+tools\/guard\/guard\.mjs\s+\.\s*(#.*)?$/m,
     'push 路徑須只跑 node tools/guard/guard.mjs .',
