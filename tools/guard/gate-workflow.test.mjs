@@ -357,6 +357,54 @@ const FAKE_YMLS = [
       'else\n            echo 0',
     ),
   ),
+  mutate('HEAD_SHA 改成 base.sha', (y) =>
+    y.replace('HEAD_SHA: z', 'HEAD_SHA: ${{ github.event.pull_request.base.sha }}'),
+  ),
+  mutate('--changed 尾端多 --x', (y) =>
+    y.replace('--changed "$CHANGED"', '--changed "$CHANGED" --x'),
+  ),
+  mutate('env PR_BRANCH 改成空', (y) =>
+    y.replace('PR_BRANCH: x', 'PR_BRANCH: ""'),
+  ),
+  mutate('run 刪除 mktemp CHANGED 行', (y) =>
+    y.replace(
+      '            CHANGED="$(mktemp /tmp/kap-gate-changed.XXXXXX)"\n',
+      '',
+    ),
+  ),
+  mutate('run 內 else 與 fi 換序', (y) =>
+    y.replace(
+      '          else\n            node tools/guard/guard.mjs .\n          fi',
+      '          fi\n            node tools/guard/guard.mjs .\n          else',
+    ),
+  ),
+  mutate('run 多一行 echo hack', (y) =>
+    y.replace(
+      'set -euo pipefail\n',
+      'set -euo pipefail\n          echo hack\n',
+    ),
+  ),
+  mutate('run 行尾多空白', (y) =>
+    y.replace(
+      '--changed "$CHANGED"',
+      '--changed "$CHANGED"   ',
+    ),
+  ),
+  mutate('run 用 tab 取代縮排空白', (y) =>
+    y.replace(
+      '          set -euo pipefail',
+      '\t\tset -euo pipefail',
+    ),
+  ),
+  mutate('set -euo pipefail 改成 set +e', (y) =>
+    y.replace('set -euo pipefail', 'set +e'),
+  ),
+  mutate('git worktree add 加 || true', (y) =>
+    y.replace(
+      'git worktree add --detach "$BASE_DIR" "$BASE_SHA"',
+      'git worktree add --detach "$BASE_DIR" "$BASE_SHA" || true',
+    ),
+  ),
 ];
 
 test('根目錄 features.json／release.json 通過 guard 結束碼 0', () => {
