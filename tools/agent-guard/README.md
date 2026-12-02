@@ -23,4 +23,6 @@
 - husky（`.husky`／`.husky/_`）：不覆寫 hooksPath，只在 `pre-commit`／`pre-push` 各加一行。
 - 其他 hooksPath：停止，結束碼 1。
 
+`pre-push`：有 remote／父提交時以 merge-base 為 base；新分支優先 `origin/HEAD`→`origin/main`→`origin/master`；root commit（無父提交）只跑 `guard.mjs <headDir>`（不帶 `--base`）。
+
 Windows 原生（無 Git Bash）下 `#!/bin/sh` 入口能否執行：**未查證**（C-4）。
