@@ -94,11 +94,19 @@ export function parseCsv(text) {
     i += 1;
   }
 
+  pushFinalRecord(rows, row, field, inQuotes);
+  dropEmptyRowFromTrailingNewline(rows);
+  return rows;
+}
+
+function pushFinalRecord(rows, row, field, inQuotes) {
   if (field.length > 0 || row.length > 0 || inQuotes) {
     row.push(field);
     rows.push(row);
   }
+}
 
+function dropEmptyRowFromTrailingNewline(rows) {
   if (
     rows.length > 0 &&
     rows[rows.length - 1].length === 1 &&
@@ -106,8 +114,6 @@ export function parseCsv(text) {
   ) {
     rows.pop();
   }
-
-  return rows;
 }
 
 function fail(message) {
