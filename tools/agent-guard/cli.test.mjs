@@ -1,14 +1,6 @@
 /**
- * CLI contract for tools/agent-guard/cli.mjs
- *
- *   node tools/agent-guard/cli.mjs <subcommand>
- *
- * Exit codes:
- *   0 — success / --help / uninstall when not installed
- *   1 — doctor 未安裝 / setup outside git / doctor check red
- *   2 — no args / unknown / init 尚未實作
- *
- * State file: <git-dir>/agent-guard/state.json
+ * CLI contract: node tools/agent-guard/cli.mjs <subcommand>
+ * Exit: 0 ok/--help/uninstall-noop; 1 doctor 紅/setup 非 git; 2 用法/init/setup 損毀
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,178 +11,246 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const CLI = join(__dirname, 'cli.mjs');
-const TMP_ROOT = '/tmp/kap-tmp/kap13-c1';
-
-const tempDirs = [];
-
+const CLI = join(dirname(fileURLToPath(import.meta.url)), 'cli.mjs');
+const temps = [];
 test.after(() => {
-  for (const dir of tempDirs) {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
 });
 
-function makeTempDir(prefix) {
-  mkdirSync(TMP_ROOT, { recursive: true });
-  const dir = mkdtempSync(join(TMP_ROOT, prefix));
-  tempDirs.push(dir);
+function tmp(prefix = 'agent-guard-') {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  temps.push(d);
+  return d;
+}
+
+function git(cwd, args, env) {
+  return spawnSync('git', args, { cwd, encoding: 'utf8', env });
+}
+
+function initRepo() {
+  const dir = tmp();
+  assert.equal(git(dir, ['init']).status, 0);
   return dir;
 }
 
-function initGitRepo() {
-  const dir = makeTempDir('repo-');
-  const init = spawnSync('git', ['init'], {
-    cwd: dir,
-    encoding: 'utf8',
-  });
-  assert.equal(init.status, 0, init.stderr);
-  return dir;
+function commitFile(repo, name = 'f.txt') {
+  writeFileSync(join(repo, name), 'x\n');
+  assert.equal(git(repo, ['add', name]).status, 0);
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 't',
+    GIT_AUTHOR_EMAIL: 't@t',
+    GIT_COMMITTER_NAME: 't',
+    GIT_COMMITTER_EMAIL: 't@t',
+  };
+  assert.equal(git(repo, ['commit', '-m', 'i'], env).status, 0);
 }
 
 function runCli(cwd, args = []) {
-  return spawnSync(process.execPath, [CLI, ...args], {
-    cwd,
-    encoding: 'utf8',
-  });
+  return spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });
 }
 
-function gitDir(cwd) {
-  const result = spawnSync('git', ['rev-parse', '--git-dir'], {
-    cwd,
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0, result.stderr);
-  const relative = result.stdout.trim();
-  return join(cwd, relative);
+function commonDir(cwd) {
+  const r = git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
 }
 
 function statePath(cwd) {
-  return join(gitDir(cwd), 'agent-guard', 'state.json');
+  return join(commonDir(cwd), 'agent-guard', 'state.json');
 }
 
-function fileHash(path) {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
+function hash(p) {
+  return createHash('sha256').update(readFileSync(p)).digest('hex');
 }
 
-function combinedOutput(result) {
-  return `${result.stdout ?? ''}${result.stderr ?? ''}`;
+function out(r) {
+  return `${r.stdout ?? ''}${r.stderr ?? ''}`;
+}
+
+function findStateFiles(root) {
+  const found = [];
+  const stack = [root];
+  while (stack.length) {
+    const cur = stack.pop();
+    let entries;
+    try {
+      entries = readdirSync(cur, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      const p = join(cur, e.name);
+      if (e.isDirectory()) stack.push(p);
+      else if (e.name === 'state.json') found.push(p);
+    }
+  }
+  return found;
+}
+
+function assertUsage(r) {
+  assert.match(out(r), /usage|用法|setup|doctor|uninstall|init/i);
 }
 
 test('no args → exit 2 and usage', () => {
-  const repo = initGitRepo();
-  const result = runCli(repo, []);
-  assert.equal(result.status, 2);
-  assert.match(combinedOutput(result), /usage|用法|setup|doctor|uninstall|init/i);
+  const r = runCli(initRepo(), []);
+  assert.equal(r.status, 2);
+  assertUsage(r);
 });
 
 test('unknown subcommand → exit 2 and usage', () => {
-  const repo = initGitRepo();
-  const result = runCli(repo, ['not-a-command']);
-  assert.equal(result.status, 2);
-  assert.match(combinedOutput(result), /usage|用法|setup|doctor|uninstall|init/i);
+  const r = runCli(initRepo(), ['not-a-command']);
+  assert.equal(r.status, 2);
+  assertUsage(r);
 });
 
 test('--help → exit 0 and usage', () => {
-  const repo = initGitRepo();
-  const result = runCli(repo, ['--help']);
-  assert.equal(result.status, 0);
-  assert.match(combinedOutput(result), /usage|用法|setup|doctor|uninstall|init/i);
+  const r = runCli(initRepo(), ['--help']);
+  assert.equal(r.status, 0);
+  assertUsage(r);
 });
 
 test('-h → exit 0 and usage', () => {
-  const repo = initGitRepo();
-  const result = runCli(repo, ['-h']);
-  assert.equal(result.status, 0);
-  assert.match(combinedOutput(result), /usage|用法|setup|doctor|uninstall|init/i);
+  const r = runCli(initRepo(), ['-h']);
+  assert.equal(r.status, 0);
+  assertUsage(r);
 });
 
 test('doctor when uninstalled → exit 1 and 未安裝', () => {
-  const repo = initGitRepo();
-  const result = runCli(repo, ['doctor']);
-  assert.equal(result.status, 1);
-  assert.match(combinedOutput(result), /未安裝/);
-  assert.match(combinedOutput(result), /setup/);
+  const r = runCli(initRepo(), ['doctor']);
+  assert.equal(r.status, 1);
+  assert.match(out(r), /未安裝/);
+  assert.match(out(r), /setup/);
 });
 
 test('setup then doctor → exit 0; state.json shape', () => {
-  const repo = initGitRepo();
-  const setup = runCli(repo, ['setup']);
-  assert.equal(setup.status, 0, combinedOutput(setup));
-
+  const repo = initRepo();
+  assert.equal(runCli(repo, ['setup']).status, 0);
   const path = statePath(repo);
-  assert.ok(existsSync(path), 'state.json must exist after setup');
+  assert.ok(existsSync(path));
   const state = JSON.parse(readFileSync(path, 'utf8'));
   assert.equal(state.version, 1);
   assert.equal(state.hooksPathOriginal, null);
   assert.deepEqual(state.selectedTools, []);
   assert.equal(state.lastDoctor, null);
-
-  const doctor = runCli(repo, ['doctor']);
-  assert.equal(doctor.status, 0, combinedOutput(doctor));
+  assert.equal(runCli(repo, ['doctor']).status, 0);
 });
 
 test('setup twice → both exit 0; state hash unchanged', () => {
-  const repo = initGitRepo();
-  const first = runCli(repo, ['setup']);
-  assert.equal(first.status, 0, combinedOutput(first));
+  const repo = initRepo();
+  assert.equal(runCli(repo, ['setup']).status, 0);
   const path = statePath(repo);
-  const hash1 = fileHash(path);
-
-  const second = runCli(repo, ['setup']);
-  assert.equal(second.status, 0, combinedOutput(second));
-  const hash2 = fileHash(path);
-  assert.equal(hash2, hash1);
+  const h1 = hash(path);
+  assert.equal(runCli(repo, ['setup']).status, 0);
+  assert.equal(hash(path), h1);
 });
 
 test('setup outside git → exit 1', () => {
-  const dir = makeTempDir('nongit-');
-  const result = runCli(dir, ['setup']);
-  assert.equal(result.status, 1);
-  assert.match(combinedOutput(result), /git|儲存庫|倉庫|目錄/i);
+  const r = runCli(tmp('nongit-'), ['setup']);
+  assert.equal(r.status, 1);
+  assert.match(out(r), /git|儲存庫|倉庫|目錄/i);
 });
 
 test('uninstall when not installed → exit 0 and 未安裝，無需移除', () => {
-  const repo = initGitRepo();
-  const result = runCli(repo, ['uninstall']);
-  assert.equal(result.status, 0);
-  assert.match(combinedOutput(result), /未安裝，無需移除/);
+  const r = runCli(initRepo(), ['uninstall']);
+  assert.equal(r.status, 0);
+  assert.match(out(r), /未安裝，無需移除/);
 });
 
 test('setup → uninstall → doctor → 未安裝 exit 1', () => {
-  const repo = initGitRepo();
+  const repo = initRepo();
   assert.equal(runCli(repo, ['setup']).status, 0);
-  const uninstall = runCli(repo, ['uninstall']);
-  assert.equal(uninstall.status, 0, combinedOutput(uninstall));
-  assert.ok(!existsSync(join(gitDir(repo), 'agent-guard')));
-
+  assert.equal(runCli(repo, ['uninstall']).status, 0);
+  assert.ok(!existsSync(join(commonDir(repo), 'agent-guard')));
   const doctor = runCli(repo, ['doctor']);
   assert.equal(doctor.status, 1);
-  assert.match(combinedOutput(doctor), /未安裝/);
+  assert.match(out(doctor), /未安裝/);
 });
 
 test('init → exit 2 and 尚未實作', () => {
-  const repo = initGitRepo();
-  const result = runCli(repo, ['init']);
-  assert.equal(result.status, 2);
-  assert.match(combinedOutput(result), /尚未實作/);
+  const r = runCli(initRepo(), ['init']);
+  assert.equal(r.status, 2);
+  assert.match(out(r), /尚未實作/);
 });
 
 test('doctor with corrupt state.json → red reason, no throw, non-zero', () => {
-  const repo = initGitRepo();
+  const repo = initRepo();
+  assert.equal(runCli(repo, ['setup']).status, 0);
+  writeFileSync(statePath(repo), '{not-json', 'utf8');
+  const r = runCli(repo, ['doctor']);
+  assert.notEqual(r.status, 0);
+  assert.notEqual(r.status, null);
+  assert.ok(!r.error);
+  assert.match(out(r), /red|紅|無效|損毀|JSON|解析|格式/i);
+});
+
+test('setup from subdirectory writes into real .git/agent-guard', () => {
+  const repo = initRepo();
+  commitFile(repo);
+  const sub = join(repo, 'sub');
+  mkdirSync(sub);
+  assert.equal(runCli(sub, ['setup']).status, 0);
+  const expected = join(repo, '.git', 'agent-guard', 'state.json');
+  assert.ok(existsSync(expected));
+  assert.deepEqual(findStateFiles(repo), [expected]);
+  assert.equal(runCli(repo, ['doctor']).status, 0);
+});
+
+test('setup in linked worktree writes into git-common-dir', () => {
+  const repo = initRepo();
+  commitFile(repo);
+  const wt = join(repo, 'wt2');
+  assert.equal(git(repo, ['worktree', 'add', wt, '-b', 'wtb']).status, 0);
+  assert.equal(runCli(wt, ['setup']).status, 0);
+  const expected = join(commonDir(wt), 'agent-guard', 'state.json');
+  assert.ok(existsSync(expected));
+  assert.equal(expected, join(commonDir(repo), 'agent-guard', 'state.json'));
+  assert.deepEqual(
+    findStateFiles(wt).filter((p) => !p.startsWith(commonDir(repo))),
+    [],
+  );
+});
+
+test('setup with corrupt state.json → exit 2, no overwrite, 狀態檔損毀', () => {
+  const repo = initRepo();
   assert.equal(runCli(repo, ['setup']).status, 0);
   const path = statePath(repo);
-  writeFileSync(path, '{not-json', 'utf8');
+  const bad = '{not-json';
+  writeFileSync(path, bad, 'utf8');
+  const r = runCli(repo, ['setup']);
+  assert.equal(r.status, 2);
+  assert.match(out(r), /狀態檔損毀/);
+  assert.equal(readFileSync(path, 'utf8'), bad);
+});
 
-  const result = runCli(repo, ['doctor']);
-  assert.notEqual(result.status, 0);
-  assert.notEqual(result.status, null);
-  assert.ok(!result.error, 'CLI must not crash');
-  assert.match(combinedOutput(result), /red|紅|無效|損毀|JSON|解析|格式/i);
+test('doctor with wrong-shaped state.json → exit 1 and 狀態檔格式不符', () => {
+  const repo = initRepo();
+  assert.equal(runCli(repo, ['setup']).status, 0);
+  const path = statePath(repo);
+  for (const body of ['{}', '[]']) {
+    writeFileSync(path, body, 'utf8');
+    const r = runCli(repo, ['doctor']);
+    assert.equal(r.status, 1, body);
+    assert.match(out(r), /狀態檔格式不符/);
+  }
+});
+
+test('setup when state.json is a directory → exit 2, message, no stack', () => {
+  const repo = initRepo();
+  const dir = join(commonDir(repo), 'agent-guard');
+  mkdirSync(join(dir, 'state.json'), { recursive: true });
+  const r = runCli(repo, ['setup']);
+  assert.equal(r.status, 2);
+  assert.match(out(r), /狀態檔|目錄|資料夾/);
+  assert.ok(!/at\s+\S+\s*\(/.test(out(r)));
+  assert.ok(statSync(join(dir, 'state.json')).isDirectory());
 });
