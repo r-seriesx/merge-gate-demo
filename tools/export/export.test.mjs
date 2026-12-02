@@ -412,9 +412,13 @@ const BAD_CODE_CASES = [
   { csv: 'bad-code-F-1a.csv', needle: /F-1a/ },
   { csv: 'bad-code-F-01x.csv', needle: /F-01x/ },
   { csv: 'bad-code-f-001.csv', needle: /f-001/ },
-  // 契約為 /^F-\d+$/，不得 trim 後再驗；前導空白必須失敗（非空，不可略過）
+  // 契約為 /^F-\d+$/，不得 trim 後再驗；前後空白必須失敗（非空，不可略過）
   { csv: 'bad-code-lead-space.csv', needle: /功能代碼|F-001/ },
+  { csv: 'bad-code-trail-space.csv', needle: /F-001/ },
   { csv: 'bad-code-F001.csv', needle: /F001/ },
+  { csv: 'bad-code-F-1.5.csv', needle: /F-1\.5/ },
+  // JS 預設 \d 只比對 ASCII 數字；全形數字必須失敗
+  { csv: 'bad-code-fullwidth.csv', needle: /F-０|全形|格式無效|功能代碼/ },
 ];
 
 for (const { csv, needle } of BAD_CODE_CASES) {
