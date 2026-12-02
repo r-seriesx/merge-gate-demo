@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** git hook 入口：node tools/agent-guard/hook.mjs <pre-commit|pre-push> */
+/** git hook 入口：node tools/agent-guard/hook.mjs <pre-commit|pre-push> [remote] */
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
@@ -30,20 +30,35 @@ function absGit(cwd, ...flags) {
 }
 
 function exportTree(cwd, treeIsh, dest) {
+  // shell pipe 串流，避免 spawnSync 預設 1MiB maxBuffer
   mkdirSync(dest, { recursive: true });
-  const arch = spawnSync('git', ['archive', treeIsh], { cwd, encoding: 'buffer' });
-  if (arch.status !== 0) {
-    die(2, `無法匯出 ${treeIsh}：${arch.stderr?.toString?.() || arch.stderr || ''}`);
+  const r = spawnSync(
+    'sh',
+    ['-c', 'git archive "$1" | tar -x -C "$2"', 'sh', treeIsh, dest],
+    { cwd, encoding: 'utf8' },
+  );
+  if (r.status !== 0) {
+    const detail =
+      (r.stderr && String(r.stderr).trim()) ||
+      r.error?.code ||
+      r.error?.message ||
+      `exit ${r.status}`;
+    die(2, `無法匯出 ${treeIsh}：${detail}`);
   }
-  const tar = spawnSync('tar', ['-x', '-C', dest], { input: arch.stdout });
-  if (tar.status !== 0) die(2, '無法解開 git archive');
 }
 
 function exportIndex(cwd, dest) {
   mkdirSync(dest, { recursive: true });
   const prefix = dest.endsWith('/') ? dest : `${dest}/`;
   const r = git(['checkout-index', '-a', '-f', `--prefix=${prefix}`], { cwd });
-  if (r.status !== 0) die(2, `無法匯出 index：${r.stderr}`);
+  if (r.status !== 0) {
+    const detail =
+      (r.stderr && String(r.stderr).trim()) ||
+      r.error?.code ||
+      r.error?.message ||
+      `exit ${r.status}`;
+    die(2, `無法匯出 index：${detail}`);
+  }
 }
 
 function guardPath(cwd) {
@@ -54,41 +69,59 @@ function guardPath(cwd) {
 
 function runGuard(cwd, headDir, baseDir, branch, changedFile) {
   const guard = guardPath(cwd);
-  const args = baseDir == null
-    ? [guard, headDir]
-    : [guard, headDir, '--base', baseDir, '--branch', branch, '--changed', changedFile];
+  const args =
+    baseDir == null
+      ? [guard, headDir]
+      : [guard, headDir, '--base', baseDir, '--branch', branch, '--changed', changedFile];
   const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
   if (r.stderr) process.stderr.write(r.stderr);
   if (r.stdout) process.stdout.write(r.stdout);
   return r.status == null ? 2 : r.status;
 }
 
-function resolveRemoteDefault(cwd) {
-  for (const ref of [
-    'refs/remotes/origin/HEAD',
-    'refs/remotes/origin/main',
-    'origin/main',
-    'refs/remotes/origin/master',
-    'origin/master',
-  ]) {
-    const r = git(['rev-parse', '--verify', ref], { cwd });
-    if (r.status === 0) return r.stdout.trim();
-  }
-  return null;
-}
-
 /** @returns {string|null} base sha，或 null 表示只檢查 head */
-function resolvePushBase(cwd, localSha, remoteSha) {
+function resolvePushBase(cwd, localSha, remoteSha, remote = 'origin') {
   if (remoteSha && !/^0+$/.test(remoteSha)) {
     const mb = git(['merge-base', localSha, remoteSha], { cwd });
-    if (mb.status !== 0) die(1, `無法計算 merge-base`);
+    if (mb.status !== 0) die(1, '無法計算 merge-base');
     return mb.stdout.trim();
   }
-  const remoteDef = resolveRemoteDefault(cwd);
-  if (remoteDef) {
-    const mb = git(['merge-base', localSha, remoteDef], { cwd });
+  const preferred = [
+    `refs/remotes/${remote}/HEAD`,
+    `refs/remotes/${remote}/main`,
+    `${remote}/main`,
+    `refs/remotes/${remote}/master`,
+    `${remote}/master`,
+  ];
+  for (const ref of preferred) {
+    const r = git(['rev-parse', '--verify', ref], { cwd });
+    if (r.status !== 0) continue;
+    const tip = r.stdout.trim();
+    const mb = git(['merge-base', localSha, tip], { cwd });
     if (mb.status === 0) return mb.stdout.trim();
   }
+  const list = git(
+    ['for-each-ref', '--format=%(objectname) %(refname)', `refs/remotes/${remote}/`],
+    { cwd },
+  );
+  let bestSha = null;
+  let bestCount = -1;
+  if (list.status === 0) {
+    for (const line of list.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+      const [tip, ref] = line.split(/\s+/, 2);
+      if (!tip || !ref || ref.endsWith('/HEAD')) continue;
+      const mb = git(['merge-base', localSha, tip], { cwd });
+      if (mb.status !== 0) continue;
+      const base = mb.stdout.trim();
+      const count = git(['rev-list', '--count', `${base}..${localSha}`], { cwd });
+      const n = count.status === 0 ? Number(count.stdout.trim()) : -1;
+      if (n > bestCount) {
+        bestCount = n;
+        bestSha = base;
+      }
+    }
+  }
+  if (bestSha) return bestSha;
   const parent = git(['rev-parse', `${localSha}^`], { cwd });
   if (parent.status === 0) return parent.stdout.trim();
   return null;
@@ -97,9 +130,13 @@ function resolvePushBase(cwd, localSha, remoteSha) {
 function preCommit(cwd) {
   const headCheck = git(['rev-parse', '--verify', 'HEAD'], { cwd });
   if (headCheck.status !== 0) {
-    die(2, '尚無 HEAD（首次 commit）。agent-guard 需要 base 樹，已中止，不會靜默放行。');
+    die(
+      2,
+      '尚無 HEAD（首次 commit）。agent-guard 需要 base 樹，已中止，不會靜默放行。',
+    );
   }
-  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd }).stdout.trim() || 'HEAD';
+  const branch =
+    git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd }).stdout.trim() || 'HEAD';
   const tmp = mkdtempSync(join(tmpdir(), 'agent-guard-hook-'));
   let code = 2;
   try {
@@ -117,7 +154,7 @@ function preCommit(cwd) {
   process.exit(code);
 }
 
-function prePush(cwd) {
+function prePush(cwd, remote = 'origin') {
   guardPath(cwd);
   const headCheck = git(['rev-parse', '--verify', 'HEAD'], { cwd });
   if (headCheck.status !== 0) {
@@ -131,18 +168,19 @@ function prePush(cwd) {
         const [localRef, localSha, , remoteSha] = line.split(/\s+/);
         return { localRef, localSha, remoteSha };
       })
-    : [{
-        localRef: 'HEAD',
-        localSha: git(['rev-parse', 'HEAD'], { cwd }).stdout.trim(),
-        remoteSha: null,
-      }];
+    : [
+        {
+          localRef: 'HEAD',
+          localSha: git(['rev-parse', 'HEAD'], { cwd }).stdout.trim(),
+          remoteSha: null,
+        },
+      ];
 
   for (const job of jobs) {
     if (!job.localSha || /^0+$/.test(job.localSha)) continue;
-    const baseSha = resolvePushBase(cwd, job.localSha, job.remoteSha);
+    const baseSha = resolvePushBase(cwd, job.localSha, job.remoteSha, remote);
     const branch =
-      git(['name-rev', '--name-only', '--no-undefined', job.localSha], { cwd })
-        .stdout.trim() ||
+      git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd }).stdout.trim() ||
       job.localRef.replace(/^refs\/heads\//, '');
     const tmp = mkdtempSync(join(tmpdir(), 'agent-guard-push-'));
     let code = 0;
@@ -150,7 +188,6 @@ function prePush(cwd) {
       const headDir = join(tmp, 'head');
       exportTree(cwd, job.localSha, headDir);
       if (baseSha == null) {
-        // root commit：只跑 head（與 CI push main 一致），不帶 --base/--branch/--changed
         code = runGuard(cwd, headDir, null, null, null);
       } else {
         const baseDir = join(tmp, 'base');
@@ -169,7 +206,8 @@ function prePush(cwd) {
 }
 
 const phase = process.argv[2];
+const remoteArg = process.argv[3] || 'origin';
 const cwd = absGit(process.cwd(), '--show-toplevel') || process.cwd();
 if (phase === 'pre-commit') preCommit(cwd);
-else if (phase === 'pre-push') prePush(cwd);
+else if (phase === 'pre-push') prePush(cwd, remoteArg);
 else die(2, `未知 hook 階段: ${phase || '(無)'}`);

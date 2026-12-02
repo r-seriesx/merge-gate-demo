@@ -1,2 +1,2 @@
 #!/bin/sh
-node tools/agent-guard/hook.mjs pre-push
+node tools/agent-guard/hook.mjs pre-push "$1"
