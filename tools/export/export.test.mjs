@@ -314,3 +314,13 @@ test('release.json current binds live releases from valid.csv', () => {
     assert.equal(feature.release, release.current);
   }
 });
+
+test('unterminated-quote.csv → fails; stderr mentions 引號; no output', () => {
+  const { status, out, stderr } = runExport(
+    'unterminated-quote.csv',
+    'unterminated-quote.out.json',
+  );
+  assert.notEqual(status, 0);
+  assert.match(failureReason(stderr, 'unterminated-quote.csv'), /引號/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
