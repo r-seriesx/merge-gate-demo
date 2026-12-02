@@ -1,6 +1,0 @@
-Name,Status,KAP_功能代碼,KAP_入口,KAP_介面入口,KAP_發布批次,KAP_變更核准,Technical reference,owner,使用說明,版本
-功能甲,Released,F-001,GET /api/a,btn-a,R1,已核准
-"功能乙,Released,F-002,GET /api/b,btn-b,R1,已核准
-功能丙,Released,F-003,GET /api/c,btn-c,R1,已核准
-功能丁",Released,F-004,GET /api/d,btn-d,R1,已核准
-功能戊,Released,F-005,GET /api/e,btn-e,R1,已核准
