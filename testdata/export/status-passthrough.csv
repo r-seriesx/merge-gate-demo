@@ -1,4 +1,0 @@
-Name,Status,KAP_功能代碼,KAP_入口,KAP_介面入口,KAP_發布批次,KAP_變更核准
-功能 M,規劃中,F-080,GET /api/m,,R1,待核准
-功能 N,已上線,F-081,GET /api/n,btn-n,R1,已核准
-功能 O,已移除,F-082,GET /api/o,,R1,移除已核准
