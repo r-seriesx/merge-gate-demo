@@ -22,17 +22,26 @@ function failContract(msg) {
   process.exit(2);
 }
 
+function takeFlagValue(flag, val) {
+  if (val == null || val.startsWith('-')) failContract(`${flag} 缺值`);
+  return val;
+}
+
 function parseArgs(argv) {
   const out = { dir: null, base: null, branch: null, changed: null };
   const a = argv.slice(2);
   for (let i = 0; i < a.length; i++) {
-    if (a[i] === '--base') out.base = a[++i];
-    else if (a[i] === '--branch') out.branch = a[++i];
-    else if (a[i] === '--changed') out.changed = a[++i];
-    else if (!a[i].startsWith('-') && out.dir == null) out.dir = a[i];
+    if (a[i] === '--base') out.base = takeFlagValue('--base', a[++i]);
+    else if (a[i] === '--branch') out.branch = takeFlagValue('--branch', a[++i]);
+    else if (a[i] === '--changed') {
+      out.changed = takeFlagValue('--changed', a[++i]);
+    } else if (!a[i].startsWith('-') && out.dir == null) out.dir = a[i];
     else failContract(`未知參數 ${a[i]}`);
   }
   if (!out.dir) failContract('缺少目錄參數');
+  if ((out.branch == null) !== (out.changed == null)) {
+    failContract('--branch 與 --changed 須成對');
+  }
   return out;
 }
 
