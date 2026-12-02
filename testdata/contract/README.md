@@ -35,7 +35,7 @@
 
 掃描器是文字比對，不是 AST。已知限制：字串或模板字串內的假測試／假路由、以及 `describe.skip`、`{ skip: true }`、`{ todo: true }` 會被當成有效而放行。
 
-規則 9：`--changed` 每行一個相對路徑；`--branch` 從分支名取出所有 `F-\d+` 作為點名代碼。根目錄 `features.json`／`release.json` 是契約檔，不納入規則 9。不靠真實 PR。
+規則 9：`--changed` 每行一個相對路徑；`--branch` 從分支名取出所有 `F-\d+` 作為點名代碼。只檢查 `src/features/*.js`；根目錄契約檔與 `testdata/` 不納入。不靠真實 PR。
 
 `--base`／`--branch`／`--changed` 缺值、只給其一、或指向不存在的路徑時結束碼 2。CRLF 與 LF 判定相同。
 

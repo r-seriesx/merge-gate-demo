@@ -20,6 +20,13 @@ jobs:
             BASE_DIR="$(mktemp -d /tmp/kap-gate-base.XXXXXX)"
             CHANGED="$(mktemp /tmp/kap-gate-changed.XXXXXX)"
             git worktree add --detach "$BASE_DIR" "$BASE_SHA"
+            # 首合入前 base 可能尚無契約檔；只寫入暫存工作樹
+            if [ ! -f "$BASE_DIR/features.json" ]; then
+              printf '%s\n' '[]' > "$BASE_DIR/features.json"
+            fi
+            if [ ! -f "$BASE_DIR/release.json" ]; then
+              printf '%s\n' '{"current":"R1"}' > "$BASE_DIR/release.json"
+            fi
             git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"
             node tools/guard/guard.mjs . \
               --base "$BASE_DIR" \
