@@ -1,6 +1,6 @@
 /**
  * B-3：gate 工作流靜態契約與根目錄守門。
- * 假 yml 表必須全部被 assertGateYml 拒絕；實檔必須通過。
+ * env／run 與標準文字整段相等；假 yml 表必須全部被拒絕。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,9 +30,71 @@ function indentOf(line) {
   return n;
 }
 
+/** 標準 env（有意改 gate.yml 時須同步改此常數） */
+export const CANONICAL_ENV = [
+  '          EVENT_NAME: ${{ github.event_name }}',
+  '          PR_BRANCH: ${{ github.head_ref }}',
+  '          BASE_SHA: ${{ github.event.pull_request.base.sha }}',
+  '          HEAD_SHA: ${{ github.sha }}',
+].join('\n');
+
+/** 標準 run（有意改 gate.yml 時須同步改此常數） */
+export const CANONICAL_RUN = [
+  '          set -euo pipefail',
+  '          if [ "$EVENT_NAME" = "pull_request" ]; then',
+  '            BASE_DIR="$(mktemp -d /tmp/kap-gate-base.XXXXXX)"',
+  '            CHANGED="$(mktemp /tmp/kap-gate-changed.XXXXXX)"',
+  '            git worktree add --detach "$BASE_DIR" "$BASE_SHA"',
+  '            # 首合入前 base 可能尚無契約檔；只寫入暫存工作樹',
+  '            if [ ! -f "$BASE_DIR/features.json" ]; then',
+  "              printf '%s\\n' '[]' > \"$BASE_DIR/features.json\"",
+  '            fi',
+  '            if [ ! -f "$BASE_DIR/release.json" ]; then',
+  `              printf '%s\\n' '{"current":"R1"}' > "$BASE_DIR/release.json"`,
+  '            fi',
+  '            git -c core.quotePath=false diff --name-only -z "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"',
+  '            node tools/guard/guard.mjs . \\',
+  '              --base "$BASE_DIR" \\',
+  '              --branch "$PR_BRANCH" \\',
+  '              --changed "$CHANGED"',
+  '          else',
+  '            node tools/guard/guard.mjs .',
+  '          fi',
+].join('\n');
+
+/**
+ * 取出 key（如 env:／run: |）下方縮排更深的連續行，整段字串（行間 \\n，無尾端多餘 \\n）。
+ */
+export function extractIndentedBlock(y, keyTest) {
+  const lines = y.split(/\r?\n/);
+  let keyIndent = null;
+  const out = [];
+  for (const line of lines) {
+    const ind = indentOf(line);
+    const t = line.trim();
+    if (keyIndent === null) {
+      if (keyTest(t, ind)) keyIndent = ind;
+      continue;
+    }
+    if (t === '' && out.length === 0) continue;
+    if (t !== '' && ind <= keyIndent) break;
+    out.push(line);
+  }
+  while (out.length && out[out.length - 1].trim() === '') out.pop();
+  return out.join('\n');
+}
+
+export function extractEnvBlock(y) {
+  return extractIndentedBlock(y, (t) => /^env\s*:/.test(t));
+}
+
+export function extractRunBlock(y) {
+  return extractIndentedBlock(y, (t) => /^run\s*:\s*\|/.test(t));
+}
+
 /**
  * 逐行解析 gate.yml（無巢狀量詞）。
- * run 區塊預設禁止 ${{（可用 opts.allowExprInRun 暫時放行供破壞測試）。
+ * env／run 預設與標準文字整段相等（opts.skipExact 供破壞測試還原收緊）。
  */
 export function assertGateYml(y, opts = {}) {
   assert.equal(typeof y, 'string');
@@ -49,7 +111,6 @@ export function assertGateYml(y, opts = {}) {
   let pushHasMain = false;
   let inJobs = false;
   let jobNames = [];
-  let jobIndent = null;
   let fetchDepth0 = false;
   let inRun = false;
   let runIndent = 0;
@@ -103,7 +164,6 @@ export function assertGateYml(y, opts = {}) {
     }
     if (inJobs && ind === 2 && /^[A-Za-z_][A-Za-z0-9_-]*\s*:/.test(t)) {
       jobNames.push(t.replace(/\s*:.*$/, ''));
-      jobIndent = 2;
     }
 
     if (/fetch-depth\s*:\s*0\b/.test(t)) fetchDepth0 = true;
@@ -123,7 +183,6 @@ export function assertGateYml(y, opts = {}) {
       runBlocks.push(runText);
       inRun = false;
       runText = '';
-      // fall through to re-process this line if needed
     }
   }
   if (inRun && runText) runBlocks.push(runText);
@@ -134,6 +193,11 @@ export function assertGateYml(y, opts = {}) {
   assert.equal(jobNames.length, 1, '只能有一個 job');
   assert.equal(fetchDepth0, true, '缺 fetch-depth: 0');
   assert.ok(runBlocks.length >= 1, '缺 run 區塊');
+
+  if (!opts.skipExact) {
+    assert.equal(extractEnvBlock(y), CANONICAL_ENV, 'env 區塊須與標準文字完全相等');
+    assert.equal(extractRunBlock(y), CANONICAL_RUN, 'run 區塊須與標準文字完全相等');
+  }
 
   const run = runBlocks.join('\n');
   assert.match(run, /set -euo pipefail/, '缺 set -euo pipefail');
@@ -152,21 +216,11 @@ export function assertGateYml(y, opts = {}) {
     'PR 路徑須執行 guard.mjs',
   );
   assert.doesNotMatch(ifPart, /^\s*echo\s+guard\b/m, 'guard 不得被 echo 取代');
-  assert.doesNotMatch(
-    ifPart,
-    /tools\/guard\/guard\.mjs\.bak/,
-    'guard 路徑不得改成 .bak',
-  );
-
-  // 完整參數形式（整段必須一致）
   assert.match(
     ifPart,
     /node\s+tools\/guard\/guard\.mjs\s+\.\s*\\\n[ \t]*--base "\$BASE_DIR"\s*\\\n[ \t]*--branch "\$PR_BRANCH"\s*\\\n[ \t]*--changed "\$CHANGED"/,
     'PR 路徑須為 --base "$BASE_DIR"／--branch "$PR_BRANCH"／--changed "$CHANGED"',
   );
-  assert.doesNotMatch(ifPart, /--base\s+(?!"\$BASE_DIR")/, '非法 --base 值');
-  assert.doesNotMatch(ifPart, /--changed\s+(?!"\$CHANGED")/, '非法 --changed 值');
-
   assert.match(
     ifPart,
     /BASE_DIR="\$\(mktemp[^)]*\)"/,
@@ -210,23 +264,9 @@ const GOOD = [
   '          fetch-depth: 0',
   '      - name: Run feature guard',
   '        env:',
-  '          PR_BRANCH: x',
-  '          BASE_SHA: y',
-  '          HEAD_SHA: z',
+  CANONICAL_ENV,
   '        run: |',
-  '          set -euo pipefail',
-  '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then',
-  '            BASE_DIR="$(mktemp -d /tmp/kap-gate-base.XXXXXX)"',
-  '            CHANGED="$(mktemp /tmp/kap-gate-changed.XXXXXX)"',
-  '            git worktree add --detach "$BASE_DIR" "$BASE_SHA"',
-  '            git -c core.quotePath=false diff --name-only -z "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"',
-  '            node tools/guard/guard.mjs . \\',
-  '              --base "$BASE_DIR" \\',
-  '              --branch "$PR_BRANCH" \\',
-  '              --changed "$CHANGED"',
-  '          else',
-  '            node tools/guard/guard.mjs .',
-  '          fi',
+  CANONICAL_RUN,
   '',
 ].join('\n');
 
@@ -314,7 +354,7 @@ const FAKE_YMLS = [
   ),
   mutate('run 內插 ${{', (y) =>
     y.replace(
-      'if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then',
+      'if [ "$EVENT_NAME" = "pull_request" ]; then',
       'if [ "${{ github.event_name }}" = "pull_request" ]; then',
     ),
   ),
@@ -358,13 +398,19 @@ const FAKE_YMLS = [
     ),
   ),
   mutate('HEAD_SHA 改成 base.sha', (y) =>
-    y.replace('HEAD_SHA: z', 'HEAD_SHA: ${{ github.event.pull_request.base.sha }}'),
+    y.replace(
+      'HEAD_SHA: ${{ github.sha }}',
+      'HEAD_SHA: ${{ github.event.pull_request.base.sha }}',
+    ),
   ),
   mutate('--changed 尾端多 --x', (y) =>
     y.replace('--changed "$CHANGED"', '--changed "$CHANGED" --x'),
   ),
   mutate('env PR_BRANCH 改成空', (y) =>
-    y.replace('PR_BRANCH: x', 'PR_BRANCH: ""'),
+    y.replace(
+      'PR_BRANCH: ${{ github.head_ref }}',
+      'PR_BRANCH: ""',
+    ),
   ),
   mutate('run 刪除 mktemp CHANGED 行', (y) =>
     y.replace(
@@ -419,7 +465,7 @@ test('根目錄 features.json／release.json 通過 guard 結束碼 0', () => {
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });
 
-test('實檔 gate.yml 通過 assertGateYml（含禁 run 內 ${{）', () => {
+test('實檔 gate.yml 通過 assertGateYml（含 env／run 整段相等）', () => {
   assertGateYml(loadYml());
 });
 
@@ -441,6 +487,21 @@ for (const fake of FAKE_YMLS) {
     assert.equal(threw, true, `應拒絕：${fake.name}`);
   });
 }
+
+test('破壞：skipExact 時 HEAD_SHA／--x 再放行', () => {
+  const names = ['HEAD_SHA 改成 base.sha', '--changed 尾端多 --x'];
+  for (const name of names) {
+    const fake = FAKE_YMLS.find((f) => f.name === name);
+    assert.ok(fake, `缺假案例 ${name}`);
+    let threw = false;
+    try {
+      assertGateYml(fake.yml, { skipExact: true });
+    } catch {
+      threw = true;
+    }
+    assert.equal(threw, false, `skipExact 應放行：${name}`);
+  }
+});
 
 test('破壞：只檢查旗標名時參數值竄改再放行', () => {
   function onlyFlagNames(y) {
@@ -475,7 +536,7 @@ test('破壞：run 區塊加回 ${{ 時實檔斷言失敗', () => {
     'if [ "$EVENT_NAME" = "pull_request" ]; then',
     'if [ "${{ github.event_name }}" = "pull_request" ]; then',
   );
-  assert.throws(() => assertGateYml(y), /\$\{\{|run/);
+  assert.throws(() => assertGateYml(y));
 });
 
 test('破壞：改回鬆散斷言時假 yml 多數放行', () => {
