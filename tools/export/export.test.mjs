@@ -230,3 +230,87 @@ test('missing-column.csv → fails; stderr mentions 缺必要欄; no output', ()
   );
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
+
+test('status-planned-map.csv → In progress/Review map to 規劃中', () => {
+  const { status, out, stderr } = runExport(
+    'status-planned-map.csv',
+    'status-planned-map.out.json',
+  );
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  const expected = [
+    {
+      code: 'F-090',
+      name: '功能 P',
+      status: '規劃中',
+      entry: 'GET /api/p',
+      uiEntries: [],
+      release: 'R2',
+      approval: '待核准',
+    },
+    {
+      code: 'F-091',
+      name: '功能 Q',
+      status: '規劃中',
+      entry: 'GET /api/q',
+      uiEntries: [],
+      release: 'R2',
+      approval: '待核准',
+    },
+  ];
+  assert.deepEqual(actual, expected);
+  assertKeyOrder(actual);
+});
+
+test('ui-entries-trim.csv → trims uiEntries and drops blank lines', () => {
+  const { status, out, stderr } = runExport(
+    'ui-entries-trim.csv',
+    'ui-entries-trim.out.json',
+  );
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  const expected = [
+    {
+      code: 'F-100',
+      name: '功能 R',
+      status: '已上線',
+      entry: 'GET /api/r',
+      uiEntries: ['btn-r', 'link-r'],
+      release: 'R1',
+      approval: '已核准',
+    },
+  ];
+  assert.deepEqual(actual, expected);
+  assertKeyOrder(actual);
+});
+
+test('live-zh-empty-entry.csv → 已上線 + empty entry fails; names code; no output', () => {
+  const { status, out, stderr } = runExport(
+    'live-zh-empty-entry.csv',
+    'live-zh-empty-entry.out.json',
+  );
+  assert.notEqual(status, 0);
+  const reason = failureReason(stderr, 'live-zh-empty-entry.csv');
+  assert.match(reason, /已上線/);
+  assert.match(reason, /entry|入口/);
+  assert.match(reason, /F-110/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('release.json current binds live releases from valid.csv', () => {
+  const release = JSON.parse(
+    readFileSync(join(FIXTURES, 'release.json'), 'utf8'),
+  );
+  assert.deepEqual(release, { current: 'R1' });
+
+  const { status, out, stderr } = runExport('valid.csv', 'valid-release.out.json');
+  assert.equal(status, 0, stderr);
+  const features = JSON.parse(readFileSync(out, 'utf8'));
+  const live = features.filter((f) => f.status === '已上線');
+  assert.ok(live.length > 0, 'valid.csv must include live features');
+  for (const feature of live) {
+    assert.equal(feature.release, release.current);
+  }
+});
