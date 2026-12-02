@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -17,7 +18,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), 'cli.mjs');
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CLI = join(HERE, 'cli.mjs');
+const HOOK_SRC = join(HERE, 'hook.mjs');
+const GUARD = join(HERE, '../guard/guard.mjs');
+
+function installTooling(repo) {
+  mkdirSync(join(repo, 'tools/agent-guard'), { recursive: true });
+  mkdirSync(join(repo, 'tools/guard'), { recursive: true });
+  cpSync(HOOK_SRC, join(repo, 'tools/agent-guard/hook.mjs'));
+  cpSync(GUARD, join(repo, 'tools/guard/guard.mjs'));
+}
 const temps = [];
 test.after(() => {
   for (const d of temps) rmSync(d, { recursive: true, force: true });
@@ -163,6 +174,7 @@ test('doctor when uninstalled → exit 1 and 未安裝', () => {
 
 test('setup then doctor → exit 0; state.json shape', () => {
   const repo = initRepo();
+  installTooling(repo);
   assert.equal(runCli(repo, ['setup']).status, 0);
   const path = statePath(repo);
   assert.ok(existsSync(path));
@@ -224,6 +236,7 @@ test('doctor with corrupt state.json → red reason, no throw, non-zero', () => 
 
 test('setup from subdirectory writes into real .git/agent-guard', () => {
   const repo = initRepo();
+  installTooling(repo);
   commitFile(repo);
   mkdirSync(join(repo, 'sub'));
   assert.equal(runCli(join(repo, 'sub'), ['setup']).status, 0);

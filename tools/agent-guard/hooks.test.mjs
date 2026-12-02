@@ -25,7 +25,7 @@ const LIVE_OK = join(REPO, 'testdata/contract/rule1-live-ok/head');
 const LIVE_BAD = join(REPO, 'testdata/contract/rule1-missing-route/head');
 const HOOKS_REL = 'tools/agent-guard/git-hooks';
 const LINE_PRE = 'node tools/agent-guard/hook.mjs pre-commit';
-const LINE_PUSH = 'node tools/agent-guard/hook.mjs pre-push';
+const LINE_PUSH = 'node tools/agent-guard/hook.mjs pre-push "$1"';
 
 const temps = [];
 test.after(() => {
@@ -139,8 +139,8 @@ test('setup with husky hooksPath → append lines, keep hooksPath', () => {
   const r = runCli(repo, ['setup']);
   assert.equal(r.status, 0, out(r));
   assert.equal(hooksPath(repo), '.husky');
-  assert.match(readFileSync(join(repo, '.husky', 'pre-commit'), 'utf8'), new RegExp(LINE_PRE));
-  assert.match(readFileSync(join(repo, '.husky', 'pre-push'), 'utf8'), new RegExp(LINE_PUSH));
+  assert.ok(readFileSync(join(repo, '.husky', 'pre-commit'), 'utf8').includes(LINE_PRE));
+  assert.ok(readFileSync(join(repo, '.husky', 'pre-push'), 'utf8').includes(LINE_PUSH));
   const st = readState(repo);
   assert.equal(st.hooksMode, 'husky');
   assert.equal(st.hooksPathOriginal, '.husky');
@@ -201,12 +201,12 @@ test('uninstall removes husky lines only', () => {
   writeFileSync(join(repo, '.husky', 'pre-push'), '#!/bin/sh\necho keep\n');
   git(repo, ['config', 'core.hooksPath', '.husky']);
   assert.equal(runCli(repo, ['setup']).status, 0);
-  assert.match(readFileSync(join(repo, '.husky', 'pre-commit'), 'utf8'), new RegExp(LINE_PRE));
+  assert.ok(readFileSync(join(repo, '.husky', 'pre-commit'), 'utf8').includes(LINE_PRE));
   assert.equal(runCli(repo, ['uninstall']).status, 0);
   assert.equal(hooksPath(repo), '.husky');
   const pre = readFileSync(join(repo, '.husky', 'pre-commit'), 'utf8');
   assert.match(pre, /echo keep/);
-  assert.doesNotMatch(pre, new RegExp(LINE_PRE));
+  assert.ok(!pre.includes(LINE_PRE));
 });
 
 test('uninstall when not installed leaves foreign hooksPath', () => {
