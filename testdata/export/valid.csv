@@ -4,4 +4,3 @@ link-a",R1,已核准,ref-a,own-a,說明 A,1
 功能 B,Released,F-002,GET /api/b,,R1,已核准,ref-b,own-b,說明 B,1
 功能 C,Deprecated,F-003,GET /api/c,,R1,移除已核准,ref-c,own-c,說明 C,1
 功能 D,Not Started,F-004,GET /api/d,,R2,待核准,ref-d,own-d,說明 D,1
-Skip Row,Released,,GET /api/skip,btn-skip,R1,已核准,ref-s,own-s,說明 skip,1

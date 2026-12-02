@@ -236,10 +236,9 @@ export function rowsToFeatures(rows) {
       }
     }
 
-    const codeRaw = cell('KAP_功能代碼');
-    const code = String(codeRaw).trim();
-    if (code === '') continue;
-
+    // Contract is /^F-\d+$/ on the raw cell (no trim). Blank or
+    // whitespace-padded values are invalid — do not silently skip.
+    const code = String(cell('KAP_功能代碼'));
     if (!CODE_RE.test(code)) {
       fail(`功能代碼「${code}」格式無效（須符合 F-數字）`);
     }
