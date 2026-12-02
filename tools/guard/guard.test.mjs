@@ -299,6 +299,39 @@ test('規則9 略過根目錄契約檔 → exit 0', () => {
   }
 });
 
+test('規則9 略過 testdata 路徑與非 src/features → exit 0', () => {
+  const head = join(ROOT, 'rule9-branch-ok', 'head');
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-changed-'));
+  const changed = join(tmp, 'changed.txt');
+  writeFileSync(
+    changed,
+    [
+      'testdata/contract/rule1-live-ok/head/src/features/a.js',
+      'tools/guard/guard.mjs',
+      'README.md',
+      '',
+    ].join('\n'),
+  );
+  try {
+    // 變更清單含 testdata 功能檔，但相對 head 不存在；改在 repo 根目錄跑
+    const r = spawnSync(
+      process.execPath,
+      [
+        SCRIPT,
+        REPO,
+        '--branch',
+        'feat/misc-docs',
+        '--changed',
+        changed,
+      ],
+      { encoding: 'utf8', cwd: REPO },
+    );
+    assert.equal(r.status, 0, r.stderr);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 const MISSING_BASE = join(ROOT, 'no-such-base-dir');
 const MISSING_CHANGED = join(ROOT, 'no-such-changed.txt');
 const VALID_DIR = join(ROOT, 'valid');
