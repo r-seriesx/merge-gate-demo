@@ -22,6 +22,8 @@ node tools/export/csv-to-features.mjs <csv> -o <out>
 
 其餘欄位忽略。缺任一必要欄即失敗。Status：`Not Started` / `In progress` / `Review` → `規劃中`；`Released` → `已上線`；`Deprecated` → `已移除`；中文狀態原樣通過。
 
+嚴格規則：`KAP_功能代碼` 須為 `F-` 加數字；`KAP_發布批次` 不可為空；`KAP_變更核准` 限 `待核准`／`已核准`／`移除已核准`；引號欄結束後下一個字元必須是逗號、換行或檔尾，否則失敗。
+
 ## 結束碼
 
 - `0`：成功，寫入 JSON 陣列（2 空白縮排，結尾換行）

@@ -51,6 +51,12 @@ export function parseCsv(text) {
         }
         inQuotes = false;
         i += 1;
+        if (i < input.length) {
+          const next = input[i];
+          if (next !== ',' && next !== '\r' && next !== '\n') {
+            fail('CSV 引號欄位結束後出現非法字元');
+          }
+        }
         continue;
       }
       field += ch;
