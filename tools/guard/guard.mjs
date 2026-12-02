@@ -100,11 +100,55 @@ function listFiles(dir, ext) {
     .map((n) => join(dir, n));
 }
 
+/** 剝除單行與區塊註解，保留字串內的斜線與引號內容 */
+function stripComments(src) {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (c === "'" || c === '"' || c === '`') {
+      out += c;
+      i++;
+      while (i < src.length) {
+        const ch = src[i];
+        out += ch;
+        if (ch === '\\' && i + 1 < src.length) {
+          out += src[i + 1];
+          i += 2;
+          continue;
+        }
+        if (ch === c) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (c === '/' && n === '/') {
+      i += 2;
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && n === '*') {
+      i += 2;
+      while (i + 1 < src.length && !(src[i] === '*' && src[i + 1] === '/')) i++;
+      i = Math.min(i + 2, src.length);
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
 function parseRoutes(text) {
   const out = [];
   const re = /method:\s*['"](\w+)['"]\s*,\s*path:\s*['"]([^'"]+)['"]/g;
   let m;
-  while ((m = re.exec(text))) out.push(`${m[1]} ${m[2]}`);
+  const src = stripComments(text);
+  while ((m = re.exec(src))) out.push(`${m[1]} ${m[2]}`);
   return out;
 }
 
@@ -112,7 +156,8 @@ function parseTestids(text) {
   const out = [];
   const re = /data-testid=["']([^"']+)["']/g;
   let m;
-  while ((m = re.exec(text))) out.push(m[1]);
+  const src = stripComments(text);
+  while ((m = re.exec(src))) out.push(m[1]);
   return out;
 }
 
@@ -120,7 +165,8 @@ function parseTestNames(text) {
   const out = [];
   const re = /\btest\s*\(\s*(['"`])([\s\S]*?)\1/g;
   let m;
-  while ((m = re.exec(text))) out.push(m[2]);
+  const src = stripComments(text);
+  while ((m = re.exec(src))) out.push(m[2]);
   return out;
 }
 
