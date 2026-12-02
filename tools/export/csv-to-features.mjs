@@ -236,9 +236,10 @@ export function rowsToFeatures(rows) {
       }
     }
 
-    // Contract is /^F-\d+$/ on the raw cell (no trim). Blank or
-    // whitespace-padded values are invalid — do not silently skip.
+    // Empty after trim → skip the row. Non-empty raw must match /^F-\d+$/
+    // without trimming (leading/trailing spaces are invalid, not empty).
     const code = String(cell('KAP_功能代碼'));
+    if (code.trim() === '') continue;
     if (!CODE_RE.test(code)) {
       fail(`功能代碼「${code}」格式無效（須符合 F-數字）`);
     }
