@@ -48,6 +48,34 @@ export function parseCsv(text) {
   let field = '';
   let i = 0;
   let inQuotes = false;
+  let colIndex = 0;
+  let lineNo = 1;
+  /** @type {string[] | null} */
+  let headerCells = null;
+  let uiEntriesCol = -1;
+
+  const failUnclosedQuote = () => {
+    const header =
+      headerCells && colIndex < headerCells.length
+        ? headerCells[colIndex].trim()
+        : '';
+    if (header) {
+      fail(`第 ${lineNo} 列欄位「${header}」引號未收尾`);
+    }
+    fail(`第 ${lineNo} 列 CSV 引號欄位未收尾`);
+  };
+
+  const finishRow = () => {
+    row.push(field);
+    field = '';
+    if (headerCells === null) {
+      headerCells = row.map((h) => h.trim());
+      uiEntriesCol = headerCells.indexOf('KAP_介面入口');
+    }
+    rows.push(row);
+    row = [];
+    colIndex = 0;
+  };
 
   while (i < input.length) {
     const ch = input[i];
@@ -69,6 +97,22 @@ export function parseCsv(text) {
         }
         continue;
       }
+      if (ch === '\r' || ch === '\n') {
+        // Only KAP_介面入口 may embed newlines inside quotes; all other
+        // columns (mapped or not) must fail so spanning quotes cannot
+        // silently swallow rows.
+        if (headerCells === null || colIndex !== uiEntriesCol) {
+          failUnclosedQuote();
+        }
+        field += ch;
+        i += 1;
+        if (ch === '\r' && input[i] === '\n') {
+          field += '\n';
+          i += 1;
+        }
+        lineNo += 1;
+        continue;
+      }
       field += ch;
       i += 1;
       continue;
@@ -83,26 +127,23 @@ export function parseCsv(text) {
     if (ch === ',') {
       row.push(field);
       field = '';
+      colIndex += 1;
       i += 1;
       continue;
     }
 
     if (ch === '\r') {
-      row.push(field);
-      field = '';
-      rows.push(row);
-      row = [];
+      finishRow();
       i += 1;
       if (input[i] === '\n') i += 1;
+      lineNo += 1;
       continue;
     }
 
     if (ch === '\n') {
-      row.push(field);
-      field = '';
-      rows.push(row);
-      row = [];
+      finishRow();
       i += 1;
+      lineNo += 1;
       continue;
     }
 
@@ -111,7 +152,7 @@ export function parseCsv(text) {
   }
 
   if (inQuotes) {
-    fail('CSV 引號欄位未收尾');
+    failUnclosedQuote();
   }
   pushFinalRecord(rows, row, field, inQuotes);
   dropEmptyRowFromTrailingNewline(rows);
