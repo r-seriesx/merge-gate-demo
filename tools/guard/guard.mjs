@@ -168,17 +168,11 @@ function checkRules(head, base, tree, branch, changedPaths) {
     for (const bf of base.features) {
       if (bf.status !== '已上線') continue;
       const hf = byCode.get(bf.code);
-      if (
-        !hf ||
-        !(hf.status === '已移除' && hf.approval === '移除已核准')
-      ) {
-        if (!hf) {
-          v.push({
-            n: 2,
-            token: bf.code,
-            msg: `規則 2：默刪已上線 ${bf.code}`,
-          });
-        }
+      const stillLive = hf && hf.status === '已上線';
+      const properRemove =
+        hf && hf.status === '已移除' && hf.approval === '移除已核准';
+      if (!stillLive && !properRemove) {
+        v.push({ n: 2, token: bf.code, msg: `規則 2：非法移除 ${bf.code}` });
       }
     }
   }
