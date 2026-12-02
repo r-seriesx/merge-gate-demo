@@ -219,6 +219,18 @@ const TREE_CASES = [
     tokenRe: /\/api\/orphan/,
   },
   {
+    name: 'rule4-nested-list-orphan',
+    exit: 1,
+    ruleN: 4,
+    tokenRe: /\/api\/zzz/,
+  },
+  {
+    name: 'rule4-nested-fn-orphan',
+    exit: 1,
+    ruleN: 4,
+    tokenRe: /\/api\/zzz/,
+  },
+  {
     name: 'rule5-orphan-ui',
     exit: 1,
     ruleN: 5,
