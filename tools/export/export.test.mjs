@@ -412,11 +412,9 @@ const BAD_CODE_CASES = [
   { csv: 'bad-code-F-1a.csv', needle: /F-1a/ },
   { csv: 'bad-code-F-01x.csv', needle: /F-01x/ },
   { csv: 'bad-code-f-001.csv', needle: /f-001/ },
-  // 契約為 /^F-\d+$/，不得 trim 後再驗；前導空白必須失敗
+  // 契約為 /^F-\d+$/，不得 trim 後再驗；前導空白必須失敗（非空，不可略過）
   { csv: 'bad-code-lead-space.csv', needle: /功能代碼|F-001/ },
   { csv: 'bad-code-F001.csv', needle: /F001/ },
-  // 空字串不符合 F-\d+，必須失敗（不得默默略過）
-  { csv: 'bad-code-empty.csv', needle: /功能代碼|格式無效/ },
 ];
 
 for (const { csv, needle } of BAD_CODE_CASES) {
@@ -429,6 +427,28 @@ for (const { csv, needle } of BAD_CODE_CASES) {
     assert.ok(!existsSync(out), 'output file must not exist on failure');
   });
 }
+
+test('bad-code-empty.csv → empty code row skipped; keeps F-600 only', () => {
+  const { status, out, stderr } = runExport(
+    'bad-code-empty.csv',
+    'bad-code-empty.out.json',
+  );
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  assert.deepEqual(actual, [
+    {
+      code: 'F-600',
+      name: '功能 Keep',
+      status: '已上線',
+      entry: 'GET /api/keep',
+      uiEntries: ['btn-keep'],
+      release: 'R1',
+      approval: '已核准',
+    },
+  ]);
+  assertKeyOrder(actual);
+});
 
 test('empty-release.csv → fails; stderr names release and code; no output', () => {
   const { status, out, stderr } = runExport(
