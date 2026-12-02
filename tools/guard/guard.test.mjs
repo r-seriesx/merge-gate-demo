@@ -8,7 +8,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,14 +31,29 @@ function stripPaths(stderr, ...extra) {
   );
 }
 
+function runGuardRaw(argvTail) {
+  assert.ok(existsSync(SCRIPT), `ENOENT: 缺少 ${SCRIPT}`);
+  return spawnSync(process.execPath, [SCRIPT, ...argvTail], {
+    encoding: 'utf8',
+    cwd: REPO,
+  });
+}
+
 function runGuard(dir, opts = {}) {
   // node path/to/missing.mjs → MODULE_NOT_FOUND，不是 spawn ENOENT
-  assert.ok(existsSync(SCRIPT), `ENOENT: 缺少 ${SCRIPT}`);
-  const args = [SCRIPT, dir];
+  const args = [dir];
   if (opts.base) args.push('--base', opts.base);
   if (opts.branch) args.push('--branch', opts.branch);
   if (opts.changed) args.push('--changed', opts.changed);
-  return spawnSync(process.execPath, args, { encoding: 'utf8', cwd: REPO });
+  return runGuardRaw(args);
+}
+
+function assertOnlyRule(text, n) {
+  assert.match(text, new RegExp(`規則\\s*${n}`));
+  for (let i = 1; i <= 9; i++) {
+    if (i === n) continue;
+    assert.doesNotMatch(text, new RegExp(`規則\\s*${i}(?!\\d)`));
+  }
 }
 
 function assertCase(name, { status, stderr, error }, exit, checks = {}) {
@@ -40,30 +61,74 @@ function assertCase(name, { status, stderr, error }, exit, checks = {}) {
   assert.equal(status, exit, detail);
   const text = stripPaths(stderr || '', name);
   if (checks.re) assert.match(text, checks.re);
-  if (checks.ruleRe) assert.match(text, checks.ruleRe);
+  if (checks.re2) assert.match(text, checks.re2);
+  if (checks.ruleN != null) assertOnlyRule(text, checks.ruleN);
   if (checks.tokenRe) assert.match(text, checks.tokenRe);
   if (checks.tokenRe2) assert.match(text, checks.tokenRe2);
+  if (checks.notRe) assert.doesNotMatch(text, checks.notRe);
+  if (checks.notRe2) assert.doesNotMatch(text, checks.notRe2);
 }
+
+function firstFeature(caseName) {
+  const raw = readFileSync(join(ROOT, caseName, 'features.json'), 'utf8');
+  return JSON.parse(raw)[0];
+}
+
+const unknownStatusValue = firstFeature('unknown-status').status;
+const badCodeValue = firstFeature('bad-code-format').code;
 
 const JSON_CASES = [
   { name: 'valid', exit: 0 },
   {
     name: 'rule8-live-wrong-batch',
     exit: 1,
-    ruleRe: /規則\s*8/,
+    ruleN: 8,
     tokenRe: /F-001/,
   },
-  { name: 'dup-code', exit: 2, re: /重複|dup|duplicate|F-001/i },
-  { name: 'missing-key', exit: 2, re: /缺|必要|missing|key|欄/i },
+  {
+    name: 'dup-code',
+    exit: 2,
+    re: /重複/,
+    re2: /F-001/,
+    notRe: /缺/,
+  },
+  {
+    name: 'missing-key',
+    exit: 2,
+    re: /缺/,
+    re2: /approval/,
+    notRe: /重複/,
+  },
   { name: 'extra-key', exit: 0 },
-  { name: 'unknown-status', exit: 2, re: /未知|status|狀態/i },
-  { name: 'live-empty-entry', exit: 2, re: /已上線|entry|入口/ },
+  {
+    name: 'unknown-status',
+    exit: 2,
+    re: /狀態|status/i,
+    re2: new RegExp(unknownStatusValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  },
+  {
+    name: 'live-empty-entry',
+    exit: 2,
+    re: /入口|entry/i,
+    re2: /F-001/,
+  },
   { name: 'empty-ui-entries', exit: 0 },
-  { name: 'bad-code-format', exit: 2, re: /格式|code|代碼|F-/i },
+  {
+    name: 'bad-code-format',
+    exit: 2,
+    re: /格式/,
+    re2: new RegExp(badCodeValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  },
+  {
+    name: 'empty-release',
+    exit: 2,
+    re: /格式|release/i,
+  },
+  { name: 'crlf-valid', exit: 0 },
   {
     name: 'rule2-removed-not-approved',
     exit: 1,
-    ruleRe: /規則\s*2/,
+    ruleN: 2,
     tokenRe: /F-001/,
   },
 ];
@@ -76,54 +141,99 @@ for (const c of JSON_CASES) {
 
 const TREE_CASES = [
   { name: 'rule1-live-ok', exit: 0 },
+  { name: 'crlf-rule1-live-ok', exit: 0 },
   {
     name: 'rule1-missing-route',
     exit: 1,
-    ruleRe: /規則\s*1/,
+    ruleN: 1,
     tokenRe: /F-001/,
   },
   {
     name: 'rule1-missing-test',
     exit: 1,
-    ruleRe: /規則\s*1/,
+    ruleN: 1,
+    tokenRe: /F-001/,
+  },
+  {
+    name: 'rule1-tag-prefix',
+    exit: 1,
+    ruleN: 1,
+    tokenRe: /F-001/,
+  },
+  {
+    name: 'rule1-test-line-comment',
+    exit: 1,
+    ruleN: 1,
+    tokenRe: /F-001/,
+  },
+  {
+    name: 'rule1-test-block-comment',
+    exit: 1,
+    ruleN: 1,
+    tokenRe: /F-001/,
+  },
+  {
+    name: 'rule1-route-commented',
+    exit: 1,
+    ruleN: 1,
     tokenRe: /F-001/,
   },
   {
     name: 'rule2-silent-delete',
     exit: 1,
     base: true,
-    ruleRe: /規則\s*2/,
+    ruleN: 2,
     tokenRe: /F-001/,
   },
   { name: 'rule2-proper-remove', exit: 0, base: true },
   {
+    name: 'rule2-demote-to-planned',
+    exit: 1,
+    base: true,
+    ruleN: 2,
+    tokenRe: /F-001/,
+  },
+  {
+    name: 'rule2-demote-with-new',
+    exit: 1,
+    base: true,
+    ruleN: 2,
+    tokenRe: /F-001/,
+  },
+  {
     name: 'rule3-orphan-feature',
     exit: 1,
-    ruleRe: /規則\s*3/,
+    ruleN: 3,
     tokenRe: /F-999/,
   },
   {
     name: 'rule4-orphan-route',
     exit: 1,
-    ruleRe: /規則\s*4/,
+    ruleN: 4,
     tokenRe: /\/api\/orphan/,
   },
   {
     name: 'rule5-orphan-ui',
     exit: 1,
-    ruleRe: /規則\s*5/,
+    ruleN: 5,
     tokenRe: /orphan-btn/,
   },
   {
     name: 'rule6-missing-ui',
     exit: 1,
-    ruleRe: /規則\s*6/,
+    ruleN: 6,
     tokenRe: /btn-a/,
   },
   {
     name: 'rule7-ui-untested',
     exit: 1,
-    ruleRe: /規則\s*7/,
+    ruleN: 7,
+    tokenRe: /btn-a/,
+  },
+  {
+    name: 'rule7-ui-id-prefix',
+    exit: 1,
+    ruleN: 7,
     tokenRe: /btn-a/,
   },
 ];
@@ -146,7 +256,7 @@ test('規則9 分支不符 → exit 1（變更檔為 F-002）', () => {
       'rule9-branch-mismatch',
       runGuard(head, { branch: 'feat/F-001-x', changed }),
       1,
-      { ruleRe: /規則\s*9/, tokenRe: /F-001/, tokenRe2: /F-002/ },
+      { ruleN: 9, tokenRe: /F-001/, tokenRe2: /F-002/ },
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -168,3 +278,80 @@ test('規則9 分支符合 → exit 0', () => {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('規則9 略過根目錄契約檔 → exit 0', () => {
+  const head = join(ROOT, 'rule9-contract-files-ok', 'head');
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-changed-'));
+  const changed = join(tmp, 'changed.txt');
+  writeFileSync(changed, 'features.json\nrelease.json\n');
+  try {
+    assertCase(
+      'rule9-contract-files-ok',
+      runGuard(head, { branch: 'feat/misc-docs', changed }),
+      0,
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+const MISSING_BASE = join(ROOT, 'no-such-base-dir');
+const MISSING_CHANGED = join(ROOT, 'no-such-changed.txt');
+const VALID_DIR = join(ROOT, 'valid');
+
+const CLI_CASES = [
+  {
+    name: '缺 --base 值',
+    argv: [VALID_DIR, '--base'],
+    exit: 2,
+    re: /--base|缺/,
+  },
+  {
+    name: '缺 --branch 值',
+    argv: [VALID_DIR, '--branch'],
+    exit: 2,
+    re: /--branch|缺/,
+  },
+  {
+    name: '缺 --changed 值',
+    argv: [VALID_DIR, '--changed'],
+    exit: 2,
+    re: /--changed|缺/,
+  },
+  {
+    name: '只有 --branch',
+    argv: [VALID_DIR, '--branch', 'feat/F-001'],
+    exit: 2,
+    re: /--changed|成對|缺/,
+  },
+  {
+    name: '只有 --changed',
+    argv: [VALID_DIR, '--changed', join(ROOT, 'cli-changed-list.txt')],
+    exit: 2,
+    re: /--branch|成對|缺/,
+  },
+  {
+    name: '不存在的 --base',
+    argv: [VALID_DIR, '--base', MISSING_BASE],
+    exit: 2,
+    re: /無法讀取|不存在|缺/,
+  },
+  {
+    name: '不存在的 --changed',
+    argv: [
+      VALID_DIR,
+      '--branch',
+      'feat/F-001',
+      '--changed',
+      MISSING_CHANGED,
+    ],
+    exit: 2,
+    re: /無法讀取|--changed/,
+  },
+];
+
+for (const c of CLI_CASES) {
+  test(`CLI ${c.name} → exit ${c.exit}`, () => {
+    assertCase(c.name, runGuardRaw(c.argv), c.exit, c);
+  });
+}
