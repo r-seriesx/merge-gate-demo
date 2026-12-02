@@ -130,6 +130,17 @@ function firstLineCode(text) {
   return m ? m[0] : null;
 }
 
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** `@F-001` 後面不得接字母數字；`btn-a` 同理不得被 `btn-ab` 滿足 */
+function hasBoundToken(text, token) {
+  return new RegExp(
+    `(?<![A-Za-z0-9_])${escapeRe(token)}(?![A-Za-z0-9_])`,
+  ).test(text);
+}
+
 function scanTree(dir) {
   const src = join(dir, 'src');
   if (!existsSync(src) || !statSync(src).isDirectory()) return null;
@@ -189,7 +200,7 @@ function checkRules(head, base, tree, branch, changedPaths) {
         v.push({ n: 1, token: f.code, msg: `規則 1：缺路由 ${f.code}` });
       }
       const tag = `@${f.code}`;
-      if (!tree.tests.some((t) => t.includes(tag))) {
+      if (!tree.tests.some((t) => hasBoundToken(t, tag))) {
         v.push({ n: 1, token: f.code, msg: `規則 1：缺測試 ${f.code}` });
       }
     }
@@ -220,7 +231,11 @@ function checkRules(head, base, tree, branch, changedPaths) {
           v.push({ n: 6, token: id, msg: `規則 6：缺介面 ${id}` });
         }
         const tag = `@${f.code}`;
-        if (!tree.tests.some((t) => t.includes(tag) && t.includes(id))) {
+        if (
+          !tree.tests.some(
+            (t) => hasBoundToken(t, tag) && hasBoundToken(t, id),
+          )
+        ) {
           v.push({ n: 7, token: id, msg: `規則 7：介面未測 ${id}` });
         }
       }
