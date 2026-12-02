@@ -152,13 +152,40 @@ export function assertGateYml(y, opts = {}) {
     'PR 路徑須執行 guard.mjs',
   );
   assert.doesNotMatch(ifPart, /^\s*echo\s+guard\b/m, 'guard 不得被 echo 取代');
-  assert.match(ifPart, /--base\b/, 'PR 路徑缺 --base');
-  assert.match(ifPart, /--branch\b/, 'PR 路徑缺 --branch');
-  assert.match(ifPart, /--changed\b/, 'PR 路徑缺 --changed');
+  assert.doesNotMatch(
+    ifPart,
+    /tools\/guard\/guard\.mjs\.bak/,
+    'guard 路徑不得改成 .bak',
+  );
+
+  // 完整參數形式（整段必須一致）
   assert.match(
     ifPart,
-    /git\s+-c\s+core\.quotePath=false\s+diff\s+--name-only\s+-z\b/,
-    '變更清單須用 quotePath=false 與 -z',
+    /node\s+tools\/guard\/guard\.mjs\s+\.\s*\\\n[ \t]*--base "\$BASE_DIR"\s*\\\n[ \t]*--branch "\$PR_BRANCH"\s*\\\n[ \t]*--changed "\$CHANGED"/,
+    'PR 路徑須為 --base "$BASE_DIR"／--branch "$PR_BRANCH"／--changed "$CHANGED"',
+  );
+  assert.doesNotMatch(ifPart, /--base\s+(?!"\$BASE_DIR")/, '非法 --base 值');
+  assert.doesNotMatch(ifPart, /--changed\s+(?!"\$CHANGED")/, '非法 --changed 值');
+
+  assert.match(
+    ifPart,
+    /BASE_DIR="\$\(mktemp[^)]*\)"/,
+    'BASE_DIR 須由 mktemp 取得',
+  );
+  assert.match(
+    ifPart,
+    /CHANGED="\$\(mktemp[^)]*\)"/,
+    'CHANGED 須由 mktemp 取得',
+  );
+  assert.match(
+    ifPart,
+    /git\s+worktree\s+add\s+--detach\s+"\$BASE_DIR"\s+"\$BASE_SHA"/,
+    '須 git worktree add --detach "$BASE_DIR" "$BASE_SHA"',
+  );
+  assert.match(
+    ifPart,
+    /git\s+-c\s+core\.quotePath=false\s+diff\s+--name-only\s+-z\s+"\$\{BASE_SHA\}\.\.\.\$\{HEAD_SHA\}"\s+>\s+"\$CHANGED"/,
+    'git diff 須寫入 "$CHANGED" 且含 -z 與 quotePath=false',
   );
   assert.match(
     elsePart,
@@ -366,6 +393,34 @@ for (const fake of FAKE_YMLS) {
     assert.equal(threw, true, `應拒絕：${fake.name}`);
   });
 }
+
+test('破壞：只檢查旗標名時參數值竄改再放行', () => {
+  function onlyFlagNames(y) {
+    const runMatch = y.match(/run:\s*\|([\s\S]*)/);
+    assert.ok(runMatch);
+    const run = runMatch[1];
+    assert.match(run, /--base\b/);
+    assert.match(run, /--branch\b/);
+    assert.match(run, /--changed\b/);
+    assert.match(run, /tools\/guard\/guard\.mjs/);
+  }
+  const names = [
+    '--changed /dev/null',
+    '--changed 空字串',
+    '--base 改成 .',
+  ];
+  for (const name of names) {
+    const fake = FAKE_YMLS.find((f) => f.name === name);
+    assert.ok(fake, `缺假案例 ${name}`);
+    let threw = false;
+    try {
+      onlyFlagNames(fake.yml);
+    } catch {
+      threw = true;
+    }
+    assert.equal(threw, false, `鬆散旗標名斷言應放行：${name}`);
+  }
+});
 
 test('破壞：run 區塊加回 ${{ 時實檔斷言失敗', () => {
   const y = loadYml().replace(
