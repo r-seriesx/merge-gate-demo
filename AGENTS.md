@@ -1,8 +1,9 @@
 ## 本版功能範圍（三段把關的第一段）
 
-1. 動手前，用 Notion 工具，只讀「Harness Sandbox」頁底下「Sandbox Database」內的 Release Hub（不要讀其他頁面或其他同名資料庫），找出 Status 為 RD 的那一列（只會有一列），再逐一打開它「本版修改功能」連到的功能頁，讀每頁的 功能代碼（不用 Name）。找不到那一列、有多列、或讀不到，就停下來回報，不要猜。Notion 只有你讀；CodeRabbit 不讀 Notion，只比對你寫的 PR 描述，所以描述必須照 Notion 逐字寫對。
+1. 動手前，用 Notion 工具，只讀「Harness Sandbox」頁底下「Sandbox Database」內的 Release Hub、「產品版本」、「Product Development」與功能清單四個資料庫（不要讀其他頁面或其他同名資料庫），照順序找出本版功能：(a) 在 Release Hub 找 Status 為 RD 的那一列（只會有一列）。(b) 用那一列的「產品版本」欄取得它連到的產品版本列（不要用名稱比對版本代號），只留「元件」等於 app 的那一列。(c) 打開那一列「issue」欄連到的每張 Product Development 卡，記下卡號與「對應功能」。(d) 打開每個對應功能，讀 功能代碼（不用 Name）與 變更核准。找不到 RD 那一列、有多列、沒有元件為 app 的產品版本列，或讀不到，就停下來回報，不要猜。Notion 只有你讀；CodeRabbit 不讀 Notion，只比對你寫的 PR 描述，所以描述必須照 Notion 逐字寫對。
 本 repo 元件：app。第 1 點取得本版功能後，只取「元件」等於 app 的功能；「元件」欄空白或不是 app 的一律不算本 repo 的功能，要做就停下來問。
-若本 PR 改了 release/versions.txt，PR 描述第二行另寫 `子產品版本：app <tag>, box <tag>, vision <tag>`，三個值照改後 versions.txt 的內容寫，不可省略任何一個元件。
+若本 PR 改了 release/versions.txt，PR 描述另起一行寫 `子產品版本：app <tag>, box <tag>, vision <tag>`，三個值照改後 versions.txt 的內容寫，不可省略任何一個元件。
+本 PR 涉及的每張 issue 在 PR 描述另起一行寫 `issue PD-<卡號數字>：<功能代號，逗號分隔>`，功能代號只取自該 issue 的「對應功能」；第一行「本 PR 涉及」的功能代號必須等於所有 issue 行功能代號的聯集。第一行寫「無」時不寫 issue 行。
 2. 只實作本版清單內的功能。每個程式檔第一行寫它所屬的功能代號，格式：`// F-001`（行首註解）；測試名稱以 `@F-001` 開頭。
 3. 要新增清單外的功能，停下來問。要移除或停用任何功能，先查它的 變更核准；不是「移除已核准」就停下來問。
 4. 提交前，用清單自查 diff。PR 描述第一行格式：`本版：<版本代號>；本 PR 涉及：<功能代號，逗號分隔>`，功能代號逐字取自 功能代碼；本 PR 不涉及任何功能（例如只改文件）時，「本 PR 涉及」後面寫「無」。有移除功能（且 變更核准 為「移除已核准」）時，另起一行：`移除已核准：<功能代號，逗號分隔>`。
