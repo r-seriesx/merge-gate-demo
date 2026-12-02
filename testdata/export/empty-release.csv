@@ -1,0 +1,2 @@
+Name,Status,KAP_功能代碼,KAP_入口,KAP_介面入口,KAP_發布批次,KAP_變更核准
+功能 Y,Released,F-301,GET /api/y,btn-y,,已核准

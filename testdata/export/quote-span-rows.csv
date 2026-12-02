@@ -1,0 +1,4 @@
+Name,Status,KAP_功能代碼,KAP_入口,KAP_介面入口,KAP_發布批次,KAP_變更核准
+"功能未收尾,Released,F-291,GET /api/a,btn-a,R1,已核准
+功能中,Released,F-292,GET /api/b,btn-b,R1,已核准
+功能尾"殘,Released,F-293,GET /api/c,btn-c,R1,已核准

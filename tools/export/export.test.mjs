@@ -324,3 +324,66 @@ test('unterminated-quote.csv → fails; stderr mentions 引號; no output', () =
   assert.match(failureReason(stderr, 'unterminated-quote.csv'), /引號/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
+
+test('quote-junk-after.csv → fails; stderr mentions 引號; no output', () => {
+  const { status, out, stderr } = runExport(
+    'quote-junk-after.csv',
+    'quote-junk-after.out.json',
+  );
+  assert.notEqual(status, 0);
+  assert.match(failureReason(stderr, 'quote-junk-after.csv'), /引號/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('quote-space-after.csv → fails; stderr mentions 引號; no output', () => {
+  const { status, out, stderr } = runExport(
+    'quote-space-after.csv',
+    'quote-space-after.out.json',
+  );
+  assert.notEqual(status, 0);
+  assert.match(failureReason(stderr, 'quote-space-after.csv'), /引號/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('quote-span-rows.csv → fails; stderr mentions 引號; no output', () => {
+  const { status, out, stderr } = runExport(
+    'quote-span-rows.csv',
+    'quote-span-rows.out.json',
+  );
+  assert.notEqual(status, 0);
+  assert.match(failureReason(stderr, 'quote-span-rows.csv'), /引號/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('bad-code.csv → fails; stderr names 功能代碼 and value; no output', () => {
+  const { status, out, stderr } = runExport('bad-code.csv', 'bad-code.out.json');
+  assert.notEqual(status, 0);
+  const reason = failureReason(stderr, 'bad-code.csv');
+  assert.match(reason, /功能代碼/);
+  assert.match(reason, /BAD-1/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('empty-release.csv → fails; stderr names release and code; no output', () => {
+  const { status, out, stderr } = runExport(
+    'empty-release.csv',
+    'empty-release.out.json',
+  );
+  assert.notEqual(status, 0);
+  const reason = failureReason(stderr, 'empty-release.csv');
+  assert.match(reason, /release|發布批次/);
+  assert.match(reason, /F-301/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('bad-approval.csv → fails; stderr names approval and code; no output', () => {
+  const { status, out, stderr } = runExport(
+    'bad-approval.csv',
+    'bad-approval.out.json',
+  );
+  assert.notEqual(status, 0);
+  const reason = failureReason(stderr, 'bad-approval.csv');
+  assert.match(reason, /approval|變更核准/);
+  assert.match(reason, /F-302/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
