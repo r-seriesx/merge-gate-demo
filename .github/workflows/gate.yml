@@ -11,12 +11,14 @@ jobs:
         with:
           fetch-depth: 0
       - name: Run feature guard
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BRANCH: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_SHA="${{ github.event.pull_request.base.sha }}"
-            HEAD_SHA="${{ github.sha }}"
-            BRANCH="${{ github.head_ref }}"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
             BASE_DIR="$(mktemp -d /tmp/kap-gate-base.XXXXXX)"
             CHANGED="$(mktemp /tmp/kap-gate-changed.XXXXXX)"
             git worktree add --detach "$BASE_DIR" "$BASE_SHA"
@@ -30,7 +32,7 @@ jobs:
             git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"
             node tools/guard/guard.mjs . \
               --base "$BASE_DIR" \
-              --branch "$BRANCH" \
+              --branch "$PR_BRANCH" \
               --changed "$CHANGED"
           else
             node tools/guard/guard.mjs .

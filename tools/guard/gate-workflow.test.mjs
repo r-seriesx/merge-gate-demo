@@ -323,6 +323,14 @@ for (const fake of FAKE_YMLS) {
   });
 }
 
+test('破壞：run 區塊加回 ${{ 時實檔斷言失敗', () => {
+  const y = loadYml().replace(
+    'if [ "$EVENT_NAME" = "pull_request" ]; then',
+    'if [ "${{ github.event_name }}" = "pull_request" ]; then',
+  );
+  assert.throws(() => assertGateYml(y), /\$\{\{|run/);
+});
+
 test('破壞：改回鬆散斷言時假 yml 多數放行', () => {
   function loose(y) {
     assert.match(y, /pull_request/);
