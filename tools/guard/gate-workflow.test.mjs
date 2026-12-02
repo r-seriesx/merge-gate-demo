@@ -20,48 +20,183 @@ function loadYml() {
   return readFileSync(YML, 'utf8');
 }
 
-/** 舊鬆散斷言（D1 紅燈用）：故意放行多種繞過 */
-function assertGateYml(y) {
-  assert.match(y, /pull_request/);
-  assert.match(y, /push/);
-  assert.ok(/branches/.test(y) && /main/.test(y), 'branches/main');
-  assert.ok(/\bgate\s*:/.test(y), 'job gate');
-  assert.match(y, /tools\/guard\/guard\.mjs/);
-  assert.doesNotMatch(y, /gate\.flag/);
+function indentOf(line) {
+  let n = 0;
+  for (const ch of line) {
+    if (ch === ' ') n++;
+    else if (ch === '\t') n += 2;
+    else break;
+  }
+  return n;
 }
 
-const GOOD = `name: gate
-on:
-  pull_request:
-  push:
-    branches: [main]
-jobs:
-  gate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Run feature guard
-        env:
-          PR_BRANCH: x
-          BASE_SHA: y
-          HEAD_SHA: z
-        run: |
-          set -euo pipefail
-          if [ "\${GITHUB_EVENT_NAME}" = "pull_request" ]; then
-            BASE_DIR="$(mktemp -d /tmp/kap-gate-base.XXXXXX)"
-            CHANGED="$(mktemp /tmp/kap-gate-changed.XXXXXX)"
-            git worktree add --detach "$BASE_DIR" "$BASE_SHA"
-            git -c core.quotePath=false diff --name-only -z "\${BASE_SHA}...\${HEAD_SHA}" > "$CHANGED"
-            node tools/guard/guard.mjs . \\
-              --base "$BASE_DIR" \\
-              --branch "$PR_BRANCH" \\
-              --changed "$CHANGED"
-          else
-            node tools/guard/guard.mjs .
-          fi
-`;
+/**
+ * 逐行解析 gate.yml（無巢狀量詞）。
+ * opts.banExprInRun：為 true 時禁止 run 區塊出現 ${{
+ */
+export function assertGateYml(y, opts = {}) {
+  assert.equal(typeof y, 'string');
+  assert.doesNotMatch(y, /\|\|\s*true/);
+  assert.doesNotMatch(y, /continue-on-error/);
+  assert.doesNotMatch(y, /(^|[^A-Za-z0-9_])if\s*:/);
+  assert.doesNotMatch(y, /(^|[^A-Za-z0-9_])exit\s+0\b/);
+  assert.doesNotMatch(y, /gate\.flag/);
+
+  const lines = y.split(/\r?\n/);
+  let hasPullRequest = false;
+  let inOn = false;
+  let inPush = false;
+  let pushHasMain = false;
+  let inJobs = false;
+  let jobNames = [];
+  let jobIndent = null;
+  let fetchDepth0 = false;
+  let inRun = false;
+  let runIndent = 0;
+  let runText = '';
+  const runBlocks = [];
+
+  for (const line of lines) {
+    const ind = indentOf(line);
+    const t = line.trim();
+    if (!t || t.startsWith('#')) {
+      if (inRun) runText += `${line}\n`;
+      continue;
+    }
+
+    if (/^on\s*:/.test(t) && ind === 0) {
+      inOn = true;
+      inPush = false;
+      inJobs = false;
+      inRun = false;
+      continue;
+    }
+    if (inOn && ind === 0 && !/^on\s*:/.test(t)) {
+      inOn = false;
+      inPush = false;
+    }
+    if (inOn && ind === 2 && /^pull_request\s*:/.test(t)) {
+      hasPullRequest = true;
+    }
+    if (inOn && ind === 2 && /^push\s*:/.test(t)) {
+      inPush = true;
+      continue;
+    }
+    if (inPush) {
+      if (ind <= 2 && !/^branches\s*:/.test(t) && !/^-/.test(t)) {
+        inPush = false;
+      } else {
+        if (/branches\s*:\s*\[([^\]]*)\]/.test(t)) {
+          const inner = t.replace(/^.*\[/, '').replace(/\].*$/, '');
+          if (/(^|[\s,])main([\s,]|$)/.test(inner)) pushHasMain = true;
+        }
+        if (/^-\s*main\b/.test(t)) pushHasMain = true;
+      }
+    }
+
+    if (/^jobs\s*:/.test(t) && ind === 0) {
+      inJobs = true;
+      inOn = false;
+      inPush = false;
+      inRun = false;
+      continue;
+    }
+    if (inJobs && ind === 2 && /^[A-Za-z_][A-Za-z0-9_-]*\s*:/.test(t)) {
+      jobNames.push(t.replace(/\s*:.*$/, ''));
+      jobIndent = 2;
+    }
+
+    if (/fetch-depth\s*:\s*0\b/.test(t)) fetchDepth0 = true;
+
+    if (/^run\s*:\s*\|/.test(t)) {
+      if (inRun && runText) runBlocks.push(runText);
+      inRun = true;
+      runIndent = ind;
+      runText = '';
+      continue;
+    }
+    if (inRun) {
+      if (ind > runIndent) {
+        runText += `${line}\n`;
+        continue;
+      }
+      runBlocks.push(runText);
+      inRun = false;
+      runText = '';
+      // fall through to re-process this line if needed
+    }
+  }
+  if (inRun && runText) runBlocks.push(runText);
+
+  assert.equal(hasPullRequest, true, '缺 on.pull_request');
+  assert.equal(pushHasMain, true, '缺 on.push.branches main');
+  assert.ok(jobNames.includes('gate'), `job 須為 gate，實際 ${jobNames.join(',')}`);
+  assert.equal(jobNames.length, 1, '只能有一個 job');
+  assert.equal(fetchDepth0, true, '缺 fetch-depth: 0');
+  assert.ok(runBlocks.length >= 1, '缺 run 區塊');
+
+  const run = runBlocks.join('\n');
+  assert.match(run, /set -euo pipefail/, '缺 set -euo pipefail');
+
+  if (opts.banExprInRun) {
+    assert.doesNotMatch(run, /\$\{\{/, 'run 區塊不得含 ${{');
+  }
+
+  const elseAt = run.search(/(^|\n)[ \t]*else\b/);
+  assert.ok(elseAt >= 0, 'run 須有 else（push 路徑）');
+  const ifPart = run.slice(0, elseAt);
+  const elsePart = run.slice(elseAt);
+  assert.match(
+    ifPart,
+    /node\s+tools\/guard\/guard\.mjs\s+\./,
+    'PR 路徑須執行 guard.mjs',
+  );
+  assert.doesNotMatch(ifPart, /^\s*echo\s+guard\b/m, 'guard 不得被 echo 取代');
+  assert.match(ifPart, /--base\b/, 'PR 路徑缺 --base');
+  assert.match(ifPart, /--branch\b/, 'PR 路徑缺 --branch');
+  assert.match(ifPart, /--changed\b/, 'PR 路徑缺 --changed');
+  assert.match(
+    elsePart,
+    /^[ \t]*node\s+tools\/guard\/guard\.mjs\s+\.\s*(#.*)?$/m,
+    'push 路徑須只跑 node tools/guard/guard.mjs .',
+  );
+  assert.doesNotMatch(elsePart, /--base\b|--branch\b|--changed\b/);
+}
+
+const GOOD = [
+  'name: gate',
+  'on:',
+  '  pull_request:',
+  '  push:',
+  '    branches: [main]',
+  'jobs:',
+  '  gate:',
+  '    runs-on: ubuntu-latest',
+  '    steps:',
+  '      - uses: actions/checkout@v4',
+  '        with:',
+  '          fetch-depth: 0',
+  '      - name: Run feature guard',
+  '        env:',
+  '          PR_BRANCH: x',
+  '          BASE_SHA: y',
+  '          HEAD_SHA: z',
+  '        run: |',
+  '          set -euo pipefail',
+  '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then',
+  '            BASE_DIR="$(mktemp -d /tmp/kap-gate-base.XXXXXX)"',
+  '            CHANGED="$(mktemp /tmp/kap-gate-changed.XXXXXX)"',
+  '            git worktree add --detach "$BASE_DIR" "$BASE_SHA"',
+  '            git -c core.quotePath=false diff --name-only -z "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"',
+  '            node tools/guard/guard.mjs . \\',
+  '              --base "$BASE_DIR" \\',
+  '              --branch "$PR_BRANCH" \\',
+  '              --changed "$CHANGED"',
+  '          else',
+  '            node tools/guard/guard.mjs .',
+  '          fi',
+  '',
+].join('\n');
 
 function mutate(label, fn) {
   return { name: label, yml: fn(GOOD) };
@@ -70,26 +205,35 @@ function mutate(label, fn) {
 const FAKE_YMLS = [
   mutate('guard 尾端 || true', (y) =>
     y.replace(
-      'node tools/guard/guard.mjs .',
-      'node tools/guard/guard.mjs . || true',
+      'node tools/guard/guard.mjs . \\\n              --base',
+      'node tools/guard/guard.mjs . || true \\\n              --base',
     ),
   ),
   mutate('continue-on-error', (y) =>
-    y.replace('runs-on: ubuntu-latest', 'runs-on: ubuntu-latest\n    continue-on-error: true'),
+    y.replace(
+      'runs-on: ubuntu-latest',
+      'runs-on: ubuntu-latest\n    continue-on-error: true',
+    ),
   ),
   mutate('job if false', (y) =>
     y.replace('runs-on: ubuntu-latest', 'if: false\n    runs-on: ubuntu-latest'),
   ),
   mutate('echo 取代 guard', (y) =>
-    y.replace(/node tools\/guard\/guard\.mjs \.\\/, 'echo guard \\'),
+    y.replace('node tools/guard/guard.mjs . \\', 'echo guard \\'),
   ),
-  mutate('拿掉 --base', (y) => y.replace(/\n\s*--base "\$BASE_DIR" \\\n/, '\n')),
-  mutate('job id 改 check', (y) => y.replace(/\n  gate:\n/, '\n  check:\n')),
-  mutate('拿掉 --branch', (y) => y.replace(/\n\s*--branch "\$PR_BRANCH" \\\n/, '\n')),
+  mutate('拿掉 --base', (y) =>
+    y.replace('\n              --base "$BASE_DIR" \\\n', '\n'),
+  ),
+  mutate('job id 改 check', (y) => y.replace('\n  gate:\n', '\n  check:\n')),
+  mutate('拿掉 --branch', (y) =>
+    y.replace('\n              --branch "$PR_BRANCH" \\\n', '\n'),
+  ),
   mutate('拿掉 --changed', (y) =>
-    y.replace(/\n\s*--changed "\$CHANGED"/, ''),
+    y.replace('\n              --changed "$CHANGED"', ''),
   ),
-  mutate('拿掉 fetch-depth', (y) => y.replace(/\n\s*fetch-depth: 0\n/, '\n')),
+  mutate('拿掉 fetch-depth', (y) =>
+    y.replace(/\n\s*fetch-depth: 0\n/, '\n'),
+  ),
   mutate('拿掉 push 觸發', (y) =>
     y.replace(/\n  push:\n    branches: \[main\]\n/, '\n'),
   ),
@@ -108,7 +252,7 @@ const FAKE_YMLS = [
   ),
   mutate('PR 路徑缺 guard.mjs', (y) =>
     y.replace(
-      /node tools\/guard\/guard\.mjs \.\\[\s\S]*?--changed "\$CHANGED"/,
+      'node tools/guard/guard.mjs . \\\n              --base "$BASE_DIR" \\\n              --branch "$PR_BRANCH" \\\n              --changed "$CHANGED"',
       'true',
     ),
   ),
@@ -119,7 +263,7 @@ const FAKE_YMLS = [
     ),
   ),
   mutate('name 不是 gate 且 job 也改', (y) =>
-    y.replace('name: gate', 'name: other').replace(/\n  gate:\n/, '\n  other:\n'),
+    y.replace('name: gate', 'name: other').replace('\n  gate:\n', '\n  other:\n'),
   ),
   mutate('runs-on 同行夾帶 || true', (y) =>
     y.replace('runs-on: ubuntu-latest', 'runs-on: ubuntu-latest # || true'),
@@ -172,3 +316,23 @@ for (const fake of FAKE_YMLS) {
     assert.equal(threw, true, `應拒絕：${fake.name}`);
   });
 }
+
+test('破壞：改回鬆散斷言時假 yml 多數放行', () => {
+  function loose(y) {
+    assert.match(y, /pull_request/);
+    assert.match(y, /push/);
+    assert.ok(/branches/.test(y) && /main/.test(y));
+    assert.ok(/\bgate\s*:/.test(y));
+    assert.match(y, /tools\/guard\/guard\.mjs/);
+  }
+  let passed = 0;
+  for (const fake of FAKE_YMLS) {
+    try {
+      loose(fake.yml);
+      passed++;
+    } catch {
+      /* rejected */
+    }
+  }
+  assert.ok(passed >= 10, `鬆散斷言應放行多案，實際放行 ${passed}`);
+});
