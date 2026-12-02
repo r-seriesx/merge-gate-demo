@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * CSV → features.json 匯出腳本
- *
- *   node tools/export/csv-to-features.mjs <csv> -o <out>
- */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,13 +94,11 @@ export function parseCsv(text) {
     i += 1;
   }
 
-  // Trailing field / last row (including empty final line without newline)
   if (field.length > 0 || row.length > 0 || inQuotes) {
     row.push(field);
     rows.push(row);
   }
 
-  // Drop a single trailing empty row produced by a final newline
   if (
     rows.length > 0 &&
     rows[rows.length - 1].length === 1 &&
@@ -215,7 +208,6 @@ export function rowsToFeatures(rows) {
 }
 
 function parseArgs(argv) {
-  // Expected: <csv> -o <out>
   if (argv.length < 3) {
     fail('用法：node tools/export/csv-to-features.mjs <csv> -o <out>');
   }
