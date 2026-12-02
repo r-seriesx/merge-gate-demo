@@ -430,6 +430,56 @@ test('破壞：拿掉仍為已上線判斷時 both-live 變紅', () => {
   }
 });
 
+test('破壞：掃描只取最外層時 nested orphan 變綠', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-break-outer-'));
+  const broken = join(tmp, 'guard.mjs');
+  const src = readFileSync(SCRIPT, 'utf8');
+  const needle = 'i = closed ? start + 1 : i + 1;';
+  assert.ok(src.includes(needle), '找不到內層前進邏輯');
+  writeFileSync(
+    broken,
+    src.replace(needle, 'i = closed ? j : i + 1;'),
+  );
+  try {
+    const r = spawnSync(
+      process.execPath,
+      [broken, join(ROOT, 'rule4-nested-list-orphan', 'head')],
+      { encoding: 'utf8', cwd: REPO },
+    );
+    const ok =
+      r.status === 0 ||
+      !/規則\s*4/.test(r.stderr || '') ||
+      !/\/api\/zzz/.test(r.stderr || '');
+    assert.ok(ok, `只取最外層時不應正確報規則 4：${r.stderr}`);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('已知限制：正則字面值含大括號不當機', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-re-brace-'));
+  try {
+    spawnSync('cp', ['-a', join(ROOT, 'rule1-live-ok', 'head'), join(tmp, 'head')], {
+      encoding: 'utf8',
+    });
+    writeFileSync(
+      join(tmp, 'head', 'src', 'routes', 'index.js'),
+      'export const routes = [{ method: "GET", path: "/api/a", handler: /{/ }];\n',
+    );
+    const start = Date.now();
+    const g = spawnSync(process.execPath, [SCRIPT, join(tmp, 'head')], {
+      encoding: 'utf8',
+      cwd: REPO,
+      timeout: 2000,
+    });
+    assert.ok(Date.now() - start < 2000, '逾時');
+    assert.equal(g.error, undefined);
+    assert.ok([0, 1, 2].includes(g.status));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('破壞：還原 [^{}] 路由掃描時 nested-handler 變紅', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'guard-break-routes-'));
   const broken = join(tmp, 'guard.mjs');

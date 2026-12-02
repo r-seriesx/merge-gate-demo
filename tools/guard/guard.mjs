@@ -152,48 +152,101 @@ function stripComments(src) {
   return out;
 }
 
-/** 以平衡括號取出物件區塊，字串內括號不計層級 */
+/** 跳過字串字面值，回傳下一個索引 */
+function skipString(src, i) {
+  const q = src[i];
+  let j = i + 1;
+  while (j < src.length) {
+    if (src[j] === '\\' && j + 1 < src.length) {
+      j += 2;
+      continue;
+    }
+    if (src[j] === q) return j + 1;
+    j++;
+  }
+  return src.length;
+}
+
+/** 以平衡括號取出每一層物件區塊（含被包住的內層） */
 function extractBraceObjects(src) {
   const out = [];
   let i = 0;
   while (i < src.length) {
-    if (src[i] !== '{') {
+    const c = src[i];
+    if (c === "'" || c === '"' || c === '`') {
+      i = skipString(src, i);
+      continue;
+    }
+    if (c !== '{') {
       i++;
       continue;
     }
     const start = i;
     let depth = 0;
     let j = i;
+    let closed = false;
     while (j < src.length) {
-      const c = src[j];
-      if (c === "'" || c === '"' || c === '`') {
-        const q = c;
-        j++;
-        while (j < src.length) {
-          if (src[j] === '\\' && j + 1 < src.length) {
-            j += 2;
-            continue;
-          }
-          if (src[j] === q) {
-            j++;
-            break;
-          }
-          j++;
-        }
+      const ch = src[j];
+      if (ch === "'" || ch === '"' || ch === '`') {
+        j = skipString(src, j);
         continue;
       }
-      if (c === '{') depth++;
-      else if (c === '}') {
+      if (ch === '{') depth++;
+      else if (ch === '}') {
         depth--;
         if (depth === 0) {
           out.push(src.slice(start, j + 1));
+          closed = true;
           j++;
           break;
         }
       }
       j++;
     }
-    i = j > i ? j : i + 1;
+    // 前進一格以繼續掃內層，未閉合則跳過避免死循環
+    i = closed ? start + 1 : i + 1;
+  }
+  return out;
+}
+
+/** 去掉內層 {...}，只留本層屬性文字 */
+function shallowObjectText(body) {
+  const inner = body.slice(1, -1);
+  let out = '';
+  let i = 0;
+  while (i < inner.length) {
+    const c = inner[i];
+    if (c === "'" || c === '"' || c === '`') {
+      const next = skipString(inner, i);
+      out += inner.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (c === '{') {
+      let depth = 0;
+      let j = i;
+      while (j < inner.length) {
+        const ch = inner[j];
+        if (ch === "'" || ch === '"' || ch === '`') {
+          j = skipString(inner, j);
+          continue;
+        }
+        if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            j++;
+            break;
+          }
+        }
+        j++;
+      }
+      out += ' ';
+      i = j > i ? j : i + 1;
+      continue;
+    }
+    out += c;
+    i++;
   }
   return out;
 }
@@ -202,8 +255,9 @@ function parseRoutes(text) {
   const out = [];
   const src = stripComments(text);
   for (const body of extractBraceObjects(src)) {
-    const method = body.match(/\bmethod\s*:\s*['"](\w+)['"]/i);
-    const path = body.match(/\bpath\s*:\s*['"]([^'"]+)['"]/);
+    const own = shallowObjectText(body);
+    const method = own.match(/\bmethod\s*:\s*['"](\w+)['"]/i);
+    const path = own.match(/\bpath\s*:\s*['"]([^'"]+)['"]/);
     if (method && path) out.push(`${method[1].toUpperCase()} ${path[1]}`);
   }
   return out;
