@@ -30,16 +30,6 @@ const APPROVAL_SET = new Set(['待核准', '已核准', '移除已核准']);
 
 const CODE_RE = /^F-\d+$/;
 
-/** Mapped fields that must not contain newlines (uiEntries may). */
-const NO_NEWLINE_HEADERS = [
-  'Name',
-  'Status',
-  'KAP_功能代碼',
-  'KAP_入口',
-  'KAP_發布批次',
-  'KAP_變更核准',
-];
-
 /** Strip UTF-8 BOM and parse RFC4180-ish CSV into string[][]. */
 export function parseCsv(text) {
   const input = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
@@ -48,6 +38,44 @@ export function parseCsv(text) {
   let field = '';
   let i = 0;
   let inQuotes = false;
+  let colIndex = 0;
+  let lineNo = 1;
+  /** @type {string[] | null} */
+  let headerCells = null;
+  let uiEntriesCol = -1;
+
+  const fieldHeader = () =>
+    headerCells && colIndex < headerCells.length
+      ? headerCells[colIndex].trim()
+      : '';
+
+  const failUnclosedQuote = () => {
+    const header = fieldHeader();
+    if (header) {
+      fail(`第 ${lineNo} 列欄位「${header}」引號未收尾`);
+    }
+    fail(`第 ${lineNo} 列 CSV 引號欄位未收尾`);
+  };
+
+  const failNewlineInField = () => {
+    const header = fieldHeader();
+    if (header) {
+      fail(`第 ${lineNo} 列欄位「${header}」含換行`);
+    }
+    fail(`第 ${lineNo} 列 CSV 欄位含換行`);
+  };
+
+  const finishRow = () => {
+    row.push(field);
+    field = '';
+    if (headerCells === null) {
+      headerCells = row.map((h) => h.trim());
+      uiEntriesCol = headerCells.indexOf('KAP_介面入口');
+    }
+    rows.push(row);
+    row = [];
+    colIndex = 0;
+  };
 
   while (i < input.length) {
     const ch = input[i];
@@ -69,6 +97,22 @@ export function parseCsv(text) {
         }
         continue;
       }
+      if (ch === '\r' || ch === '\n') {
+        // Only KAP_介面入口 may embed newlines inside quotes; all other
+        // columns (mapped or not) fail with 含換行 (quotes may still close).
+        // True unclosed quotes at EOF use failUnclosedQuote instead.
+        if (headerCells === null || colIndex !== uiEntriesCol) {
+          failNewlineInField();
+        }
+        field += ch;
+        i += 1;
+        if (ch === '\r' && input[i] === '\n') {
+          field += '\n';
+          i += 1;
+        }
+        lineNo += 1;
+        continue;
+      }
       field += ch;
       i += 1;
       continue;
@@ -83,26 +127,23 @@ export function parseCsv(text) {
     if (ch === ',') {
       row.push(field);
       field = '';
+      colIndex += 1;
       i += 1;
       continue;
     }
 
     if (ch === '\r') {
-      row.push(field);
-      field = '';
-      rows.push(row);
-      row = [];
+      finishRow();
       i += 1;
       if (input[i] === '\n') i += 1;
+      lineNo += 1;
       continue;
     }
 
     if (ch === '\n') {
-      row.push(field);
-      field = '';
-      rows.push(row);
-      row = [];
+      finishRow();
       i += 1;
+      lineNo += 1;
       continue;
     }
 
@@ -111,7 +152,7 @@ export function parseCsv(text) {
   }
 
   if (inQuotes) {
-    fail('CSV 引號欄位未收尾');
+    failUnclosedQuote();
   }
   pushFinalRecord(rows, row, field, inQuotes);
   dropEmptyRowFromTrailingNewline(rows);
@@ -188,17 +229,11 @@ export function rowsToFeatures(rows) {
       return idx < cells.length ? cells[idx] ?? '' : '';
     };
 
-    for (const header of NO_NEWLINE_HEADERS) {
-      const raw = String(cell(header));
-      if (/[\r\n]/.test(raw)) {
-        fail(`第 ${r + 1} 列欄位「${header}」含換行`);
-      }
-    }
-
-    const codeRaw = cell('KAP_功能代碼');
-    const code = String(codeRaw).trim();
-    if (code === '') continue;
-
+    // Empty after trim → skip the row. Non-empty raw must match /^F-\d+$/
+    // without trimming (leading/trailing spaces are invalid, not empty).
+    // Newline rejection for non-uiEntries fields lives only in parseCsv.
+    const code = String(cell('KAP_功能代碼'));
+    if (code.trim() === '') continue;
     if (!CODE_RE.test(code)) {
       fail(`功能代碼「${code}」格式無效（須符合 F-數字）`);
     }

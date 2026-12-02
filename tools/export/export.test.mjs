@@ -315,13 +315,15 @@ test('release.json current binds live releases from valid.csv', () => {
   }
 });
 
-test('unterminated-quote.csv → fails; stderr mentions 引號; no output', () => {
+test('unterminated-quote.csv → fails; stderr is 引號未收尾 (not 含換行); no output', () => {
   const { status, out, stderr } = runExport(
     'unterminated-quote.csv',
     'unterminated-quote.out.json',
   );
   assert.notEqual(status, 0);
-  assert.match(failureReason(stderr, 'unterminated-quote.csv'), /引號/);
+  const reason = failureReason(stderr, 'unterminated-quote.csv');
+  assert.match(reason, /引號未收尾/);
+  assert.doesNotMatch(reason, /含換行/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
@@ -345,25 +347,56 @@ test('quote-space-after.csv → fails; stderr mentions 引號; no output', () =>
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
-test('quote-span-rows.csv → fails; stderr mentions 引號; no output', () => {
+test('quote-span-rows.csv → fails; stderr is 含換行 (span then close); no output', () => {
   const { status, out, stderr } = runExport(
     'quote-span-rows.csv',
     'quote-span-rows.out.json',
   );
   assert.notEqual(status, 0);
-  assert.match(failureReason(stderr, 'quote-span-rows.csv'), /引號/);
+  const reason = failureReason(stderr, 'quote-span-rows.csv');
+  assert.match(reason, /含換行/);
+  assert.doesNotMatch(reason, /引號未收尾/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
-test('quote-swallow-rows.csv → fails; stderr mentions 換行/引號 and field; no output', () => {
+test('quote-swallow-rows.csv → fails; stderr is 含換行 (not 引號未收尾); names Name; no output', () => {
   const { status, out, stderr } = runExport(
     'quote-swallow-rows.csv',
     'quote-swallow-rows.out.json',
   );
   assert.notEqual(status, 0);
   const reason = failureReason(stderr, 'quote-swallow-rows.csv');
-  assert.match(reason, /換行|引號/);
+  assert.match(reason, /含換行/);
+  assert.doesNotMatch(reason, /引號未收尾/);
   assert.match(reason, /Name|名稱/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('extra-column-quote-span.csv → fails; stderr is 含換行; names ExtraThing and row; no output', () => {
+  const { status, out, stderr } = runExport(
+    'extra-column-quote-span.csv',
+    'extra-column-quote-span.out.json',
+  );
+  assert.equal(status, 1);
+  const reason = failureReason(stderr, 'extra-column-quote-span.csv');
+  assert.match(reason, /含換行/);
+  assert.doesNotMatch(reason, /引號未收尾/);
+  assert.match(reason, /ExtraThing/);
+  assert.match(reason, /第\s*\d+\s*列/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('quote-closed-newline-name.csv → fails; stderr is 含換行 (quotes closed); no output', () => {
+  const { status, out, stderr } = runExport(
+    'quote-closed-newline-name.csv',
+    'quote-closed-newline-name.out.json',
+  );
+  assert.notEqual(status, 0);
+  const reason = failureReason(stderr, 'quote-closed-newline-name.csv');
+  assert.match(reason, /含換行/);
+  assert.doesNotMatch(reason, /引號未收尾/);
+  assert.match(reason, /Name/);
+  assert.match(reason, /第\s*\d+\s*列/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
@@ -375,6 +408,125 @@ test('bad-code.csv → fails; stderr names 功能代碼 and value; no output', (
   assert.match(reason, /BAD-1/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
+
+const NEWLINE_FIELD_CASES = [
+  { csv: 'newline-status.csv', header: 'Status' },
+  { csv: 'newline-code.csv', header: 'KAP_功能代碼' },
+  { csv: 'newline-entry.csv', header: 'KAP_入口' },
+  { csv: 'newline-release.csv', header: 'KAP_發布批次' },
+  { csv: 'newline-approval.csv', header: 'KAP_變更核准' },
+];
+
+for (const { csv, header } of NEWLINE_FIELD_CASES) {
+  test(`${csv} → fails; stderr is 含換行; names 「${header}」 and 列號; no output`, () => {
+    const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
+    assert.notEqual(status, 0);
+    const reason = failureReason(stderr, csv);
+    assert.match(reason, /含換行/);
+    assert.doesNotMatch(reason, /引號未收尾/);
+    assert.match(reason, new RegExp(header.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(reason, /第\s*\d+\s*列/);
+    assert.ok(!existsSync(out), 'output file must not exist on failure');
+  });
+}
+
+const OK_QUOTE_CASES = [
+  'ok-escaped-quotes.csv',
+  'ok-comma-in-quotes.csv',
+  'ok-crlf.csv',
+];
+
+for (const csv of OK_QUOTE_CASES) {
+  test(`${csv} → success; output matches expected`, () => {
+    const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
+    assert.equal(status, 0, stderr);
+    assert.ok(existsSync(out), 'output file must exist');
+    const actual = JSON.parse(readFileSync(out, 'utf8'));
+    const expected = JSON.parse(
+      readFileSync(join(FIXTURES, csv.replace(/\.csv$/, '.expected.json')), 'utf8'),
+    );
+    assert.deepEqual(actual, expected);
+    assertKeyOrder(actual);
+  });
+}
+
+const BAD_CODE_CASES = [
+  { csv: 'bad-code-F-.csv', needle: /F-/ },
+  { csv: 'bad-code-F-1a.csv', needle: /F-1a/ },
+  { csv: 'bad-code-F-01x.csv', needle: /F-01x/ },
+  { csv: 'bad-code-f-001.csv', needle: /f-001/ },
+  // 契約為 /^F-\d+$/，不得 trim 後再驗；前後空白必須失敗（非空，不可略過）
+  { csv: 'bad-code-lead-space.csv', needle: /功能代碼|F-001/ },
+  { csv: 'bad-code-trail-space.csv', needle: /F-001/ },
+  { csv: 'bad-code-F001.csv', needle: /F001/ },
+  { csv: 'bad-code-F-1.5.csv', needle: /F-1\.5/ },
+  // JS 預設 \d 只比對 ASCII 數字；全形數字必須失敗
+  { csv: 'bad-code-fullwidth.csv', needle: /F-０|全形|格式無效|功能代碼/ },
+];
+
+for (const { csv, needle } of BAD_CODE_CASES) {
+  test(`${csv} → fails; stderr names 功能代碼; no output`, () => {
+    const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
+    assert.notEqual(status, 0);
+    const reason = failureReason(stderr, csv);
+    assert.match(reason, /功能代碼/);
+    assert.match(reason, needle);
+    assert.ok(!existsSync(out), 'output file must not exist on failure');
+  });
+}
+
+test('bad-code-empty.csv → empty code row skipped; keeps F-600 only', () => {
+  const { status, out, stderr } = runExport(
+    'bad-code-empty.csv',
+    'bad-code-empty.out.json',
+  );
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  assert.deepEqual(actual, [
+    {
+      code: 'F-600',
+      name: '功能 Keep',
+      status: '已上線',
+      entry: 'GET /api/keep',
+      uiEntries: ['btn-keep'],
+      release: 'R1',
+      approval: '已核准',
+    },
+  ]);
+  assertKeyOrder(actual);
+});
+
+const SKIP_SUCCESS_CASES = [
+  'skip-code-empty-others.csv',
+  'skip-blank-line-mid.csv',
+  'skip-commas-mid.csv',
+  'skip-commas-eof.csv',
+  'skip-name-only.csv',
+  'skip-whitespace-line.csv',
+  'skip-code-whitespace.csv',
+  'skip-trailing-empty-lf.csv',
+  'skip-trailing-empty-crlf.csv',
+  'skip-no-trailing-nl.csv',
+];
+
+for (const csv of SKIP_SUCCESS_CASES) {
+  test(`${csv} → exit 0; output matches expected; skipped rows absent`, () => {
+    const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
+    assert.equal(status, 0, stderr);
+    assert.ok(existsSync(out), 'output file must exist');
+    const actual = JSON.parse(readFileSync(out, 'utf8'));
+    const expected = JSON.parse(
+      readFileSync(join(FIXTURES, csv.replace(/\.csv$/, '.expected.json')), 'utf8'),
+    );
+    assert.deepEqual(actual, expected);
+    assertKeyOrder(actual);
+    assert.ok(
+      !actual.some((f) => /skip|Skip|WS|僅有|空白/i.test(f.name)),
+      'skipped rows must not appear in output',
+    );
+  });
+}
 
 test('empty-release.csv → fails; stderr names release and code; no output', () => {
   const { status, out, stderr } = runExport(

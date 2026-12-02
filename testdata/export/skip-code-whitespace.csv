@@ -1,0 +1,4 @@
+Name,Status,KAP_功能代碼,KAP_入口,KAP_介面入口,KAP_發布批次,KAP_變更核准,Technical reference,owner,使用說明,版本
+功能 Keep,Released,F-700,GET /api/keep,btn-keep,R1,已核准,ref,own,說明,1
+功能 WS,Released,   ,GET /api/ws,btn,R1,已核准,ref,own,說明,1
+功能 Keep2,Released,F-701,GET /api/keep2,btn-keep2,R1,已核准,ref,own,說明,1

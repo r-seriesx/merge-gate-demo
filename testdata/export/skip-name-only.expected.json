@@ -1,0 +1,24 @@
+[
+  {
+    "code": "F-700",
+    "name": "功能 Keep",
+    "status": "已上線",
+    "entry": "GET /api/keep",
+    "uiEntries": [
+      "btn-keep"
+    ],
+    "release": "R1",
+    "approval": "已核准"
+  },
+  {
+    "code": "F-701",
+    "name": "功能 Keep2",
+    "status": "已上線",
+    "entry": "GET /api/keep2",
+    "uiEntries": [
+      "btn-keep2"
+    ],
+    "release": "R1",
+    "approval": "已核准"
+  }
+]
