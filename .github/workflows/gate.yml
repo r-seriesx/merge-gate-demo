@@ -1,1 +1,1 @@
-{"name":"gate","on":{"pull_request":{}},"jobs":{"gate":{"runs-on":"ubuntu-latest","steps":[{"uses":"actions/checkout@v4"},{"run":"grep -qx PASS gate.flag"}]}}}
+{"name":"gate","on":{"pull_request":{},"push":{"branches":["main"]}},"jobs":{"gate":{"runs-on":"ubuntu-latest","steps":[{"uses":"actions/checkout@v4"},{"run":"grep -qx PASS gate.flag"}]}}}
