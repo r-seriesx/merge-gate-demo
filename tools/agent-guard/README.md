@@ -44,4 +44,4 @@
 
 root commit（無父提交）只跑 `guard.mjs <headDir>`（不帶 `--base`）。
 
-Windows 原生（無 Git Bash）下 `#!/bin/sh` 入口能否執行：**未查證**（C-4）。
+僅支援 macOS。
