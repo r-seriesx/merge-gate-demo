@@ -367,6 +367,18 @@ test('quote-swallow-rows.csv → fails; stderr mentions 換行/引號 and field;
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
+test('extra-column-quote-span.csv → fails; stderr names ExtraThing or 引號 with row; no output', () => {
+  const { status, out, stderr } = runExport(
+    'extra-column-quote-span.csv',
+    'extra-column-quote-span.out.json',
+  );
+  assert.equal(status, 1);
+  const reason = failureReason(stderr, 'extra-column-quote-span.csv');
+  assert.match(reason, /引號|ExtraThing/);
+  assert.match(reason, /列|[0-9]/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
 test('bad-code.csv → fails; stderr names 功能代碼 and value; no output', () => {
   const { status, out, stderr } = runExport('bad-code.csv', 'bad-code.out.json');
   assert.notEqual(status, 0);

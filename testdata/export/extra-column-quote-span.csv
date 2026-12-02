@@ -1,0 +1,4 @@
+Name,Status,KAP_功能代碼,KAP_入口,KAP_介面入口,KAP_發布批次,KAP_變更核准,Technical reference,owner,使用說明,版本,ExtraThing
+功能 A,Released,F-401,GET /api/a,btn-a,R1,已核准,ref-a,own-a,說明 A,1,"abc
+功能 B,Released,F-402,GET /api/b,btn-b,R1,已核准,ref-b,own-b,說明 B,1,def"
+功能 C,Released,F-403,GET /api/c,btn-c,R1,已核准,ref-c,own-c,說明 C,1,ok
