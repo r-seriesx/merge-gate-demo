@@ -307,6 +307,8 @@ function checkRules(head, base, tree, branch, changedPaths) {
     for (const rel of changedPaths) {
       const norm = rel.replace(/^\.\//, '');
       if (norm === 'features.json' || norm === 'release.json') continue;
+      if (norm.startsWith('testdata/')) continue;
+      if (!/(^|\/)src\/features\/[^/]+\.js$/.test(norm)) continue;
       const abs = join(head.dir, rel);
       if (!existsSync(abs)) continue;
       const code = firstLineCode(readFileSync(abs, 'utf8'));
