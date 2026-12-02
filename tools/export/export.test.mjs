@@ -58,6 +58,14 @@ function runExport(csvName, outName) {
   return { ...result, out };
 }
 
+function failureReason(stderr, csvName) {
+  const stem = csvName.replace(/\.csv$/, '');
+  return [OUT_DIR, FIXTURES, REPO_ROOT, stem].reduce(
+    (text, part) => text.split(part).join(''),
+    stderr,
+  );
+}
+
 function assertKeyOrder(features) {
   for (const feature of features) {
     assert.deepEqual(Object.keys(feature), FEATURE_KEYS);
@@ -189,14 +197,14 @@ test('live-empty-entry.csv → fails; stderr mentions 已上線/entry; no output
     'live-empty-entry.out.json',
   );
   assert.notEqual(status, 0);
-  assert.match(stderr, /已上線|entry|入口/);
+  assert.match(failureReason(stderr, 'live-empty-entry.csv'), /已上線|entry|入口/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
 test('dup-code.csv → fails; stderr mentions 重複; no output', () => {
   const { status, out, stderr } = runExport('dup-code.csv', 'dup-code.out.json');
   assert.notEqual(status, 0);
-  assert.match(stderr, /重複|dup|duplicate/i);
+  assert.match(failureReason(stderr, 'dup-code.csv'), /重複|dup|duplicate/i);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
@@ -206,7 +214,7 @@ test('unknown-status.csv → fails; stderr mentions 未知 status; no output', (
     'unknown-status.out.json',
   );
   assert.notEqual(status, 0);
-  assert.match(stderr, /未知|status|Status/);
+  assert.match(failureReason(stderr, 'unknown-status.csv'), /未知|status/i);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
@@ -216,6 +224,9 @@ test('missing-column.csv → fails; stderr mentions 缺必要欄; no output', ()
     'missing-column.out.json',
   );
   assert.notEqual(status, 0);
-  assert.match(stderr, /缺必要|必要欄|missing|column/i);
+  assert.match(
+    failureReason(stderr, 'missing-column.csv'),
+    /缺必要|必要欄|missing|column/i,
+  );
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
