@@ -189,6 +189,7 @@ const TREE_CASES = [
     tokenRe: /F-001/,
   },
   { name: 'rule2-proper-remove', exit: 0, base: true },
+  { name: 'rule2-both-live-ok', exit: 0, base: true },
   {
     name: 'rule2-demote-to-planned',
     exit: 1,
@@ -358,3 +359,26 @@ for (const c of CLI_CASES) {
     assertCase(c.name, runGuardRaw(c.argv), c.exit, c);
   });
 }
+
+test('破壞：拿掉仍為已上線判斷時 both-live 變紅', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-break-'));
+  const broken = join(tmp, 'guard.mjs');
+  const src = readFileSync(SCRIPT, 'utf8');
+  const needle = "const stillLive = hf && hf.status === '已上線';";
+  assert.ok(src.includes(needle), '找不到 stillLive 判斷');
+  writeFileSync(broken, src.replace(needle, 'const stillLive = false;'));
+  const head = join(ROOT, 'rule2-both-live-ok', 'head');
+  const base = join(ROOT, 'rule2-both-live-ok', 'base');
+  try {
+    const r = spawnSync(
+      process.execPath,
+      [broken, head, '--base', base],
+      { encoding: 'utf8', cwd: REPO },
+    );
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /規則\s*2/);
+    assert.match(r.stderr, /F-001/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
