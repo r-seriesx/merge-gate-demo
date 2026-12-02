@@ -347,13 +347,15 @@ test('quote-space-after.csv → fails; stderr mentions 引號; no output', () =>
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
-test('quote-span-rows.csv → fails; stderr mentions 引號; no output', () => {
+test('quote-span-rows.csv → fails; stderr is 含換行 (span then close); no output', () => {
   const { status, out, stderr } = runExport(
     'quote-span-rows.csv',
     'quote-span-rows.out.json',
   );
   assert.notEqual(status, 0);
-  assert.match(failureReason(stderr, 'quote-span-rows.csv'), /引號/);
+  const reason = failureReason(stderr, 'quote-span-rows.csv');
+  assert.match(reason, /含換行/);
+  assert.doesNotMatch(reason, /引號未收尾/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
