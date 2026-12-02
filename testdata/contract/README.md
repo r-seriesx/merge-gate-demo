@@ -12,6 +12,8 @@
 
 另有 `empty-ui-entries`（空 uiEntries 合法）、`bad-code-format`、`rule2-removed-not-approved`。
 
+規則 2（`--base`）：base 已上線的代碼，head 必須仍是已上線，或「已移除＋移除已核准」。降為規劃中、默刪、或已移除但未核准，一律結束碼 1。
+
 `live-empty-entry` 是契約錯誤（結束碼 2），不是規則 1（結束碼 1）。
 
 ## head / base 樹

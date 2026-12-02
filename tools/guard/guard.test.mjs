@@ -145,6 +145,20 @@ const TREE_CASES = [
   },
   { name: 'rule2-proper-remove', exit: 0, base: true },
   {
+    name: 'rule2-demote-to-planned',
+    exit: 1,
+    base: true,
+    ruleN: 2,
+    tokenRe: /F-001/,
+  },
+  {
+    name: 'rule2-demote-with-new',
+    exit: 1,
+    base: true,
+    ruleN: 2,
+    tokenRe: /F-001/,
+  },
+  {
     name: 'rule3-orphan-feature',
     exit: 1,
     ruleN: 3,
