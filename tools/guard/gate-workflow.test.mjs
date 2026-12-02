@@ -32,7 +32,7 @@ function indentOf(line) {
 
 /**
  * 逐行解析 gate.yml（無巢狀量詞）。
- * opts.banExprInRun：為 true 時禁止 run 區塊出現 ${{
+ * run 區塊預設禁止 ${{（可用 opts.allowExprInRun 暫時放行供破壞測試）。
  */
 export function assertGateYml(y, opts = {}) {
   assert.equal(typeof y, 'string');
@@ -138,7 +138,7 @@ export function assertGateYml(y, opts = {}) {
   const run = runBlocks.join('\n');
   assert.match(run, /set -euo pipefail/, '缺 set -euo pipefail');
 
-  if (opts.banExprInRun) {
+  if (!opts.allowExprInRun) {
     assert.doesNotMatch(run, /\$\{\{/, 'run 區塊不得含 ${{');
   }
 
@@ -278,7 +278,13 @@ const FAKE_YMLS = [
     y.replace('branches: [main]', 'branches:\n      - develop'),
   ),
   mutate('雙 job 無 gate', (y) =>
-    y.replace(/\n  gate:\n/, '\n  lint:\n').replace('name: gate', 'name: ci'),
+    y.replace('\n  gate:\n', '\n  lint:\n').replace('name: gate', 'name: ci'),
+  ),
+  mutate('run 內插 ${{', (y) =>
+    y.replace(
+      'if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then',
+      'if [ "${{ github.event_name }}" = "pull_request" ]; then',
+    ),
   ),
 ];
 
@@ -294,7 +300,7 @@ test('根目錄 features.json／release.json 通過 guard 結束碼 0', () => {
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });
 
-test('實檔 gate.yml 通過 assertGateYml', () => {
+test('實檔 gate.yml 通過 assertGateYml（含禁 run 內 ${{）', () => {
   assertGateYml(loadYml());
 });
 
