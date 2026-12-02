@@ -1,1 +1,30 @@
-{"name":"gate","on":{"pull_request":{},"push":{"branches":["main"]}},"jobs":{"gate":{"runs-on":"ubuntu-latest","steps":[{"uses":"actions/checkout@v4"},{"run":"grep -qx PASS gate.flag"}]}}}
+name: gate
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run feature guard
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.sha }}"
+            BRANCH="${{ github.head_ref }}"
+            BASE_DIR="$(mktemp -d /tmp/kap-gate-base.XXXXXX)"
+            CHANGED="$(mktemp /tmp/kap-gate-changed.XXXXXX)"
+            git worktree add --detach "$BASE_DIR" "$BASE_SHA"
+            git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"
+            node tools/guard/guard.mjs . \
+              --base "$BASE_DIR" \
+              --branch "$BRANCH" \
+              --changed "$CHANGED"
+          else
+            node tools/guard/guard.mjs .
+          fi
