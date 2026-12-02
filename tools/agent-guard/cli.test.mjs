@@ -52,8 +52,40 @@ function commitFile(repo) {
   assert.equal(git(repo, ['commit', '-m', 'i'], env).status, 0);
 }
 
-function runCli(cwd, args = []) {
-  return spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });
+function runCli(cwd, args = [], env = process.env) {
+  return spawnSync(process.execPath, [CLI, ...args], {
+    cwd,
+    encoding: 'utf8',
+    env,
+  });
+}
+
+function realGitPath() {
+  const which = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' });
+  assert.equal(which.status, 0, which.stderr);
+  return which.stdout.trim();
+}
+
+function fakeGitEnvThatEchoesPathFormat() {
+  const bin = tmp('fake-git-');
+  const real = realGitPath();
+  const script = join(bin, 'git');
+  writeFileSync(
+    script,
+    `#!/bin/sh
+for a in "$@"; do
+  case "$a" in
+    --path-format|--path-format=*)
+      printf '%s\\n' '--path-format=absolute'
+      exit 0
+      ;;
+  esac
+done
+exec "${real}" "$@"
+`,
+  );
+  spawnSync('chmod', ['755', script]);
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}` };
 }
 
 function commonDir(cwd) {
@@ -249,4 +281,14 @@ test('setup when state.json is a directory → exit 2, message, no stack', () =>
   assert.match(out(r), /狀態檔|目錄|資料夾/);
   assert.ok(!/at\s+\S+\s*\(/.test(out(r)));
   assert.ok(statSync(join(dir, 'state.json')).isDirectory());
+});
+
+test('setup with old git echoing --path-format → exit 2, write nothing', () => {
+  const repo = initRepo();
+  const env = fakeGitEnvThatEchoesPathFormat();
+  const r = runCli(repo, ['setup'], env);
+  assert.equal(r.status, 2);
+  assert.match(out(r), /git|版本|path-format|絕對路徑/i);
+  assert.equal(findStateFiles(repo).length, 0);
+  assert.ok(!existsSync(join(repo, '.git', 'agent-guard')));
 });
