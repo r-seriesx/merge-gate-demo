@@ -1,0 +1,232 @@
+/**
+ * CLI contract for tools/export/csv-to-features.mjs
+ *
+ *   node tools/export/csv-to-features.mjs <csv> -o <out>
+ *
+ * Exit codes:
+ *   0 — success; writes features.json array to <out>
+ *   non-zero — failure; stderr explains reason; does not write <out>
+ *
+ * Failure reasons (stderr category substrings):
+ *   live empty entry / 已上線+entry空
+ *   duplicate code / 重複
+ *   unknown status / 未知 status
+ *   missing required column / 缺必要欄
+ *
+ * On failure the output file must not exist.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = join(__dirname, '../..');
+const FIXTURES = join(REPO_ROOT, 'testdata/export');
+const OUT_DIR = mkdtempSync(join(tmpdir(), 'export-test-'));
+const SCRIPT = join(REPO_ROOT, 'tools/export/csv-to-features.mjs');
+const FEATURE_KEYS = [
+  'code',
+  'name',
+  'status',
+  'entry',
+  'uiEntries',
+  'release',
+  'approval',
+];
+
+test.after(() => {
+  rmSync(OUT_DIR, { recursive: true, force: true });
+});
+
+function runExport(csvName, outName) {
+  const csv = join(FIXTURES, csvName);
+  const out = join(OUT_DIR, outName);
+  rmSync(out, { force: true });
+  const result = spawnSync(process.execPath, [SCRIPT, csv, '-o', out], {
+    encoding: 'utf8',
+    cwd: REPO_ROOT,
+  });
+  return { ...result, out };
+}
+
+function failureReason(stderr, csvName) {
+  const stem = csvName.replace(/\.csv$/, '');
+  return [OUT_DIR, FIXTURES, REPO_ROOT, stem].reduce(
+    (text, part) => text.split(part).join(''),
+    stderr,
+  );
+}
+
+function assertKeyOrder(features) {
+  for (const feature of features) {
+    assert.deepEqual(Object.keys(feature), FEATURE_KEYS);
+  }
+}
+
+test('valid.csv → features.json success', () => {
+  const { status, out, stderr } = runExport('valid.csv', 'valid.out.json');
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  const expected = JSON.parse(
+    readFileSync(join(FIXTURES, 'valid.expected.json'), 'utf8'),
+  );
+  assert.deepEqual(actual, expected);
+  assertKeyOrder(actual);
+});
+
+test('extra-columns.csv → ignores ExtraThing and succeeds', () => {
+  const { status, out, stderr } = runExport(
+    'extra-columns.csv',
+    'extra-columns.out.json',
+  );
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  const expected = [
+    {
+      code: 'F-050',
+      name: '功能 J',
+      status: '已上線',
+      entry: 'GET /api/j',
+      uiEntries: ['btn-j'],
+      release: 'R1',
+      approval: '已核准',
+    },
+  ];
+  assert.deepEqual(actual, expected);
+  assertKeyOrder(actual);
+});
+
+test('bom.csv → strips UTF-8 BOM and succeeds', () => {
+  const { status, out, stderr } = runExport('bom.csv', 'bom.out.json');
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  const expected = [
+    {
+      code: 'F-070',
+      name: '功能 L',
+      status: '已上線',
+      entry: 'GET /api/l',
+      uiEntries: ['btn-l'],
+      release: 'R1',
+      approval: '已核准',
+    },
+  ];
+  assert.deepEqual(actual, expected);
+  assertKeyOrder(actual);
+});
+
+test('planned-empty-entry.csv → non-live empty entry succeeds as ""', () => {
+  const { status, out, stderr } = runExport(
+    'planned-empty-entry.csv',
+    'planned-empty-entry.out.json',
+  );
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  const expected = [
+    {
+      code: 'F-060',
+      name: '功能 K',
+      status: '規劃中',
+      entry: '',
+      uiEntries: ['btn-k'],
+      release: 'R2',
+      approval: '待核准',
+    },
+  ];
+  assert.deepEqual(actual, expected);
+  assertKeyOrder(actual);
+});
+
+test('status-passthrough.csv → 規劃中/已上線/已移除 pass through unchanged', () => {
+  const { status, out, stderr } = runExport(
+    'status-passthrough.csv',
+    'status-passthrough.out.json',
+  );
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  const expected = [
+    {
+      code: 'F-080',
+      name: '功能 M',
+      status: '規劃中',
+      entry: 'GET /api/m',
+      uiEntries: [],
+      release: 'R1',
+      approval: '待核准',
+    },
+    {
+      code: 'F-081',
+      name: '功能 N',
+      status: '已上線',
+      entry: 'GET /api/n',
+      uiEntries: ['btn-n'],
+      release: 'R1',
+      approval: '已核准',
+    },
+    {
+      code: 'F-082',
+      name: '功能 O',
+      status: '已移除',
+      entry: 'GET /api/o',
+      uiEntries: [],
+      release: 'R1',
+      approval: '移除已核准',
+    },
+  ];
+  assert.deepEqual(actual, expected);
+  assertKeyOrder(actual);
+});
+
+test('live-empty-entry.csv → fails; stderr mentions 已上線/entry; no output', () => {
+  const { status, out, stderr } = runExport(
+    'live-empty-entry.csv',
+    'live-empty-entry.out.json',
+  );
+  assert.notEqual(status, 0);
+  assert.match(failureReason(stderr, 'live-empty-entry.csv'), /已上線|entry|入口/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('dup-code.csv → fails; stderr mentions 重複; no output', () => {
+  const { status, out, stderr } = runExport('dup-code.csv', 'dup-code.out.json');
+  assert.notEqual(status, 0);
+  assert.match(failureReason(stderr, 'dup-code.csv'), /重複|dup|duplicate/i);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('unknown-status.csv → fails; stderr mentions 未知 status; no output', () => {
+  const { status, out, stderr } = runExport(
+    'unknown-status.csv',
+    'unknown-status.out.json',
+  );
+  assert.notEqual(status, 0);
+  assert.match(failureReason(stderr, 'unknown-status.csv'), /未知|status/i);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('missing-column.csv → fails; stderr mentions 缺必要欄; no output', () => {
+  const { status, out, stderr } = runExport(
+    'missing-column.csv',
+    'missing-column.out.json',
+  );
+  assert.notEqual(status, 0);
+  assert.match(
+    failureReason(stderr, 'missing-column.csv'),
+    /缺必要|必要欄|missing|column/i,
+  );
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
