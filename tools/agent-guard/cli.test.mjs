@@ -1,7 +1,4 @@
-/**
- * CLI contract: node tools/agent-guard/cli.mjs <subcommand>
- * Exit: 0 ok/--help/uninstall-noop; 1 doctor 紅/setup 非 git; 2 用法/init/setup 損毀
- */
+/** CLI contract for tools/agent-guard/cli.mjs（node --test） */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -42,9 +39,9 @@ function initRepo() {
   return dir;
 }
 
-function commitFile(repo, name = 'f.txt') {
-  writeFileSync(join(repo, name), 'x\n');
-  assert.equal(git(repo, ['add', name]).status, 0);
+function commitFile(repo) {
+  writeFileSync(join(repo, 'f.txt'), 'x\n');
+  assert.equal(git(repo, ['add', 'f.txt']).status, 0);
   const env = {
     ...process.env,
     GIT_AUTHOR_NAME: 't',
@@ -196,9 +193,8 @@ test('doctor with corrupt state.json → red reason, no throw, non-zero', () => 
 test('setup from subdirectory writes into real .git/agent-guard', () => {
   const repo = initRepo();
   commitFile(repo);
-  const sub = join(repo, 'sub');
-  mkdirSync(sub);
-  assert.equal(runCli(sub, ['setup']).status, 0);
+  mkdirSync(join(repo, 'sub'));
+  assert.equal(runCli(join(repo, 'sub'), ['setup']).status, 0);
   const expected = join(repo, '.git', 'agent-guard', 'state.json');
   assert.ok(existsSync(expected));
   assert.deepEqual(findStateFiles(repo), [expected]);

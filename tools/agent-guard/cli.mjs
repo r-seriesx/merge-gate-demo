@@ -1,124 +1,105 @@
 #!/usr/bin/env node
-/**
- * agent-guard CLI skeleton (C-1)
- *
- *   node tools/agent-guard/cli.mjs <subcommand>
- *
- * Subcommands: setup | doctor | uninstall | init
- * State: <git-dir>/agent-guard/state.json
- */
+/** agent-guard：node tools/agent-guard/cli.mjs <setup|doctor|uninstall|init> */
 import { spawnSync } from 'node:child_process';
 import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
+  existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 
-const STATE_VERSION = 1;
-const STATE_DIR_NAME = 'agent-guard';
-const STATE_FILE_NAME = 'state.json';
-
 const USAGE = `用法: node tools/agent-guard/cli.mjs <subcommand>
-
-子命令:
-  setup      建立 <git-dir>/agent-guard/state.json
-  doctor     檢查安裝狀態（唯讀）
-  uninstall  移除 .git/agent-guard/
-  init       尚未實作（C-3）
-
-選項:
-  -h, --help  顯示此說明並結束（exit 0）
-
-結束碼:
-  0  成功 / --help / uninstall 時未安裝
-  1  doctor 未安裝或檢查失敗 / setup 不在 git 儲存庫
-  2  無子命令、未知子命令、或 init 尚未實作
+子命令: setup | doctor | uninstall | init
+選項: -h, --help（exit 0）
+結束碼: 0 成功/--help/uninstall未安裝; 1 doctor紅/setup非git; 2 用法/init/狀態損毀或目錄
 `;
-
-/** @typedef {'green' | 'red'} CheckStatus */
-/** @typedef {{ status: CheckStatus, reason: string }} CheckResult */
-/** @typedef {{ id: string, label: string, run: (ctx: DoctorContext) => CheckResult }} DoctorCheck */
-/** @typedef {{ statePath: string, state: object | null, parseError: string | null }} DoctorContext */
-
-/** Extensible doctor registry; C-1 ships one check. */
-/** @type {DoctorCheck[]} */
-const DOCTOR_CHECKS = [
-  {
-    id: 'installed',
-    label: '已安裝（有 state.json）',
-    run(ctx) {
-      if (ctx.parseError) {
-        return { status: 'red', reason: ctx.parseError };
-      }
-      if (!ctx.state) {
-        return { status: 'red', reason: '未安裝' };
-      }
-      return { status: 'green', reason: '已安裝' };
-    },
-  },
-];
-
-function printUsage(stream = process.stdout) {
-  stream.write(USAGE);
-}
-
-function resolveGitDir(cwd = process.cwd()) {
-  const result = spawnSync('git', ['rev-parse', '--git-dir'], {
-    cwd,
-    encoding: 'utf8',
-  });
-  if (result.status !== 0) {
-    return null;
-  }
-  return join(cwd, result.stdout.trim());
-}
-
-function agentGuardDir(gitDir) {
-  return join(gitDir, STATE_DIR_NAME);
-}
-
-function stateFilePath(gitDir) {
-  return join(agentGuardDir(gitDir), STATE_FILE_NAME);
-}
 
 function defaultState() {
   return {
-    version: STATE_VERSION,
+    version: 1,
     hooksPathOriginal: null,
     selectedTools: [],
     lastDoctor: null,
   };
 }
 
+function isValidState(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const hooks =
+    v.hooksPathOriginal === null || typeof v.hooksPathOriginal === 'string';
+  const tools = Array.isArray(v.selectedTools);
+  const last =
+    v.lastDoctor === null ||
+    typeof v.lastDoctor === 'string' ||
+    typeof v.lastDoctor === 'number';
+  return v.version === 1 && hooks && tools && last;
+}
+
+function resolveGitDir(cwd = process.cwd()) {
+  const r = spawnSync(
+    'git',
+    ['rev-parse', '--path-format=absolute', '--git-common-dir'],
+    { cwd, encoding: 'utf8' },
+  );
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+function statePath(gitDir) {
+  return join(gitDir, 'agent-guard', 'state.json');
+}
+
 function writeStateAtomic(gitDir, state) {
-  const dir = agentGuardDir(gitDir);
+  const dir = join(gitDir, 'agent-guard');
   mkdirSync(dir, { recursive: true });
-  const target = stateFilePath(gitDir);
+  const target = statePath(gitDir);
   const tmp = join(dir, `.state.${process.pid}.${Date.now()}.tmp`);
-  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(tmp, target);
 }
 
 function readState(gitDir) {
-  const path = stateFilePath(gitDir);
+  const path = statePath(gitDir);
   if (!existsSync(path)) {
-    return { state: null, parseError: null, path };
+    return { path, state: null, parseError: null, shapeError: null };
+  }
+  try {
+    if (statSync(path).isDirectory()) {
+      return { path, state: null, parseError: null, shapeError: null, isDir: true };
+    }
+  } catch (err) {
+    return {
+      path,
+      state: null,
+      parseError: `無法讀取 state.json: ${err.message}`,
+      shapeError: null,
+    };
   }
   try {
     const state = JSON.parse(readFileSync(path, 'utf8'));
-    return { state, parseError: null, path };
+    if (!isValidState(state)) {
+      return { path, state, parseError: null, shapeError: '狀態檔格式不符' };
+    }
+    return { path, state, parseError: null, shapeError: null };
   } catch (err) {
     return {
-      state: null,
-      parseError: `state.json 無效（JSON 解析失敗）: ${err.message}`,
       path,
+      state: null,
+      parseError: `狀態檔損毀（JSON 解析失敗）: ${err.message}`,
+      shapeError: null,
     };
   }
 }
+
+const DOCTOR_CHECKS = [
+  {
+    id: 'installed',
+    label: '已安裝（有 state.json）',
+    run(ctx) {
+      if (ctx.parseError) return { status: 'red', reason: ctx.parseError };
+      if (ctx.shapeError) return { status: 'red', reason: ctx.shapeError };
+      if (!ctx.state) return { status: 'red', reason: '未安裝' };
+      return { status: 'green', reason: '已安裝' };
+    },
+  },
+];
 
 function cmdSetup() {
   const gitDir = resolveGitDir();
@@ -128,12 +109,18 @@ function cmdSetup() {
     );
     return 1;
   }
-  const { state, parseError } = readState(gitDir);
-  if (state && !parseError) {
-    return 0;
+  const info = readState(gitDir);
+  if (info.isDir) {
+    process.stderr.write(`錯誤: 狀態檔路徑是目錄，無法安裝: ${info.path}\n`);
+    return 2;
   }
+  if (info.parseError) {
+    process.stderr.write('錯誤: 狀態檔損毀，請先修復或移除後再 setup。\n');
+    return 2;
+  }
+  if (info.state && !info.shapeError) return 0;
   writeStateAtomic(gitDir, defaultState());
-  process.stdout.write(`已建立 ${stateFilePath(gitDir)}\n`);
+  process.stdout.write(`已建立 ${statePath(gitDir)}\n`);
   return 0;
 }
 
@@ -143,28 +130,32 @@ function cmdDoctor() {
     process.stderr.write('錯誤: 目前目錄不是 git 儲存庫。\n');
     return 1;
   }
-
-  const { state, parseError, path } = readState(gitDir);
-  if (!state && !parseError) {
+  const info = readState(gitDir);
+  if (info.isDir) {
+    process.stdout.write(
+      `[red] 已安裝（有 state.json）: 狀態檔路徑是目錄: ${info.path}\n`,
+    );
+    return 1;
+  }
+  if (!info.state && !info.parseError && !info.shapeError) {
     process.stdout.write('未安裝\n');
     process.stdout.write(
       '下一步: 執行 node tools/agent-guard/cli.mjs setup\n',
     );
     return 1;
   }
-
-  /** @type {DoctorContext} */
-  const ctx = { statePath: path, state, parseError };
-  let allGreen = true;
+  const ctx = {
+    state: info.shapeError ? null : info.state,
+    parseError: info.parseError,
+    shapeError: info.shapeError,
+  };
+  let ok = true;
   for (const check of DOCTOR_CHECKS) {
-    const result = check.run(ctx);
-    const mark = result.status === 'green' ? 'green' : 'red';
-    process.stdout.write(`[${mark}] ${check.label}: ${result.reason}\n`);
-    if (result.status !== 'green') {
-      allGreen = false;
-    }
+    const r = check.run(ctx);
+    process.stdout.write(`[${r.status}] ${check.label}: ${r.reason}\n`);
+    if (r.status !== 'green') ok = false;
   }
-  return allGreen ? 0 : 1;
+  return ok ? 0 : 1;
 }
 
 function cmdUninstall() {
@@ -173,7 +164,7 @@ function cmdUninstall() {
     process.stderr.write('錯誤: 目前目錄不是 git 儲存庫。\n');
     return 1;
   }
-  const dir = agentGuardDir(gitDir);
+  const dir = join(gitDir, 'agent-guard');
   if (!existsSync(dir)) {
     process.stdout.write('未安裝，無需移除\n');
     return 0;
@@ -183,35 +174,26 @@ function cmdUninstall() {
   return 0;
 }
 
-function cmdInit() {
-  process.stdout.write('尚未實作，C-3 才會產出專案層 hook 檔\n');
-  return 2;
-}
-
 function main(argv) {
   const args = argv.slice(2);
   if (args.length === 0) {
-    printUsage(process.stderr);
+    process.stderr.write(USAGE);
     return 2;
   }
   const [cmd] = args;
   if (cmd === '--help' || cmd === '-h') {
-    printUsage(process.stdout);
+    process.stdout.write(USAGE);
     return 0;
   }
-  switch (cmd) {
-    case 'setup':
-      return cmdSetup();
-    case 'doctor':
-      return cmdDoctor();
-    case 'uninstall':
-      return cmdUninstall();
-    case 'init':
-      return cmdInit();
-    default:
-      printUsage(process.stderr);
-      return 2;
+  if (cmd === 'setup') return cmdSetup();
+  if (cmd === 'doctor') return cmdDoctor();
+  if (cmd === 'uninstall') return cmdUninstall();
+  if (cmd === 'init') {
+    process.stdout.write('尚未實作，C-3 才會產出專案層 hook 檔\n');
+    return 2;
   }
+  process.stderr.write(USAGE);
+  return 2;
 }
 
 process.exitCode = main(process.argv);
