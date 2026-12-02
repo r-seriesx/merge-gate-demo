@@ -260,3 +260,19 @@ test('規則9 分支符合 → exit 0', () => {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('規則9 略過根目錄契約檔 → exit 0', () => {
+  const head = join(ROOT, 'rule9-contract-files-ok', 'head');
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-changed-'));
+  const changed = join(tmp, 'changed.txt');
+  writeFileSync(changed, 'features.json\nrelease.json\n');
+  try {
+    assertCase(
+      'rule9-contract-files-ok',
+      runGuard(head, { branch: 'feat/misc-docs', changed }),
+      0,
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
