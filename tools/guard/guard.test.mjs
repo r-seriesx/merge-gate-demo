@@ -8,7 +8,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,35 +41,77 @@ function runGuard(dir, opts = {}) {
   return spawnSync(process.execPath, args, { encoding: 'utf8', cwd: REPO });
 }
 
+function assertOnlyRule(text, n) {
+  assert.match(text, new RegExp(`規則\\s*${n}`));
+  for (let i = 1; i <= 9; i++) {
+    if (i === n) continue;
+    assert.doesNotMatch(text, new RegExp(`規則\\s*${i}(?!\\d)`));
+  }
+}
+
 function assertCase(name, { status, stderr, error }, exit, checks = {}) {
   const detail = error?.message || stderr;
   assert.equal(status, exit, detail);
   const text = stripPaths(stderr || '', name);
   if (checks.re) assert.match(text, checks.re);
-  if (checks.ruleRe) assert.match(text, checks.ruleRe);
+  if (checks.re2) assert.match(text, checks.re2);
+  if (checks.ruleN != null) assertOnlyRule(text, checks.ruleN);
   if (checks.tokenRe) assert.match(text, checks.tokenRe);
   if (checks.tokenRe2) assert.match(text, checks.tokenRe2);
 }
+
+function firstFeature(caseName) {
+  const raw = readFileSync(join(ROOT, caseName, 'features.json'), 'utf8');
+  return JSON.parse(raw)[0];
+}
+
+const unknownStatusValue = firstFeature('unknown-status').status;
+const badCodeValue = firstFeature('bad-code-format').code;
 
 const JSON_CASES = [
   { name: 'valid', exit: 0 },
   {
     name: 'rule8-live-wrong-batch',
     exit: 1,
-    ruleRe: /規則\s*8/,
+    ruleN: 8,
     tokenRe: /F-001/,
   },
-  { name: 'dup-code', exit: 2, re: /重複|dup|duplicate|F-001/i },
-  { name: 'missing-key', exit: 2, re: /缺|必要|missing|key|欄/i },
+  {
+    name: 'dup-code',
+    exit: 2,
+    re: /重複/,
+    re2: /F-001/,
+  },
+  {
+    name: 'missing-key',
+    exit: 2,
+    re: /缺/,
+    re2: /approval/,
+  },
   { name: 'extra-key', exit: 0 },
-  { name: 'unknown-status', exit: 2, re: /未知|status|狀態/i },
-  { name: 'live-empty-entry', exit: 2, re: /已上線|entry|入口/ },
+  {
+    name: 'unknown-status',
+    exit: 2,
+    re: /狀態|status/i,
+    re2: new RegExp(unknownStatusValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  },
+  {
+    name: 'live-empty-entry',
+    exit: 2,
+    re: /入口|entry/i,
+    re2: /F-001/,
+  },
   { name: 'empty-ui-entries', exit: 0 },
-  { name: 'bad-code-format', exit: 2, re: /格式|code|代碼|F-/i },
+  {
+    name: 'bad-code-format',
+    exit: 2,
+    re: /格式/,
+    re2: new RegExp(badCodeValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  },
   {
     name: 'rule2-removed-not-approved',
     exit: 1,
-    ruleRe: /規則\s*2/,
+    ruleN: 2,
     tokenRe: /F-001/,
   },
 ];
@@ -79,51 +127,51 @@ const TREE_CASES = [
   {
     name: 'rule1-missing-route',
     exit: 1,
-    ruleRe: /規則\s*1/,
+    ruleN: 1,
     tokenRe: /F-001/,
   },
   {
     name: 'rule1-missing-test',
     exit: 1,
-    ruleRe: /規則\s*1/,
+    ruleN: 1,
     tokenRe: /F-001/,
   },
   {
     name: 'rule2-silent-delete',
     exit: 1,
     base: true,
-    ruleRe: /規則\s*2/,
+    ruleN: 2,
     tokenRe: /F-001/,
   },
   { name: 'rule2-proper-remove', exit: 0, base: true },
   {
     name: 'rule3-orphan-feature',
     exit: 1,
-    ruleRe: /規則\s*3/,
+    ruleN: 3,
     tokenRe: /F-999/,
   },
   {
     name: 'rule4-orphan-route',
     exit: 1,
-    ruleRe: /規則\s*4/,
+    ruleN: 4,
     tokenRe: /\/api\/orphan/,
   },
   {
     name: 'rule5-orphan-ui',
     exit: 1,
-    ruleRe: /規則\s*5/,
+    ruleN: 5,
     tokenRe: /orphan-btn/,
   },
   {
     name: 'rule6-missing-ui',
     exit: 1,
-    ruleRe: /規則\s*6/,
+    ruleN: 6,
     tokenRe: /btn-a/,
   },
   {
     name: 'rule7-ui-untested',
     exit: 1,
-    ruleRe: /規則\s*7/,
+    ruleN: 7,
     tokenRe: /btn-a/,
   },
 ];
@@ -146,7 +194,7 @@ test('規則9 分支不符 → exit 1（變更檔為 F-002）', () => {
       'rule9-branch-mismatch',
       runGuard(head, { branch: 'feat/F-001-x', changed }),
       1,
-      { ruleRe: /規則\s*9/, tokenRe: /F-001/, tokenRe2: /F-002/ },
+      { ruleN: 9, tokenRe: /F-001/, tokenRe2: /F-002/ },
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });

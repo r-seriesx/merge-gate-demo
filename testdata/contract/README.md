@@ -12,6 +12,8 @@
 
 另有 `empty-ui-entries`（空 uiEntries 合法）、`bad-code-format`、`rule2-removed-not-approved`。
 
+`live-empty-entry` 是契約錯誤（結束碼 2），不是規則 1（結束碼 1）。
+
 ## head / base 樹
 
 需掃原始碼的案例放最小樹於 `<案例>/head/`（比對時加 `<案例>/base/`）。
@@ -25,6 +27,8 @@
 - `src/ui/page.js`：`data-testid="btn-a"`
 - `tests/*.test.js`：測試名含 `@F-001`
 
-規則 9 由測試注入 `--branch` 與 `--changed`，不靠真實 PR。
+無 `src/` 時略過樹規則（1、3–7）。規則 7 的對應介面測試判定：測試名稱同時含 `@F-xxx` 與該入口 id。
 
-結束碼 1 的 stderr 必須同時含規則號與功能代碼。
+規則 9：`--changed` 每行一個相對路徑；`--branch` 從分支名取出所有 `F-\d+` 作為點名代碼。不靠真實 PR。
+
+結束碼 1 的 stderr 必須同時含規則號與功能代碼，且不得出現其他規則號。
