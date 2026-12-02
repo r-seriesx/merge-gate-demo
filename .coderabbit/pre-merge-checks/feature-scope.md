@@ -1,7 +1,7 @@
 ---
 id: feature-scope
 name: Feature scope
-mode: warning
+mode: error
 exclude:
   - "testdata/**"
   - "tools/**"
