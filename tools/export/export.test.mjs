@@ -18,14 +18,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '../..');
 const FIXTURES = join(REPO_ROOT, 'testdata/export');
-const OUT_DIR = '/tmp/potato-tmp/woody/20261202-kap11-a1/test-out';
+const OUT_DIR = mkdtempSync(join(tmpdir(), 'export-test-'));
 const SCRIPT = join(REPO_ROOT, 'tools/export/csv-to-features.mjs');
 const FEATURE_KEYS = [
   'code',
@@ -37,7 +43,9 @@ const FEATURE_KEYS = [
   'approval',
 ];
 
-mkdirSync(OUT_DIR, { recursive: true });
+test.after(() => {
+  rmSync(OUT_DIR, { recursive: true, force: true });
+});
 
 function runExport(csvName, outName) {
   const csv = join(FIXTURES, csvName);
@@ -128,6 +136,47 @@ test('planned-empty-entry.csv → non-live empty entry succeeds as ""', () => {
       uiEntries: ['btn-k'],
       release: 'R2',
       approval: '待核准',
+    },
+  ];
+  assert.deepEqual(actual, expected);
+  assertKeyOrder(actual);
+});
+
+test('status-passthrough.csv → 規劃中/已上線/已移除 pass through unchanged', () => {
+  const { status, out, stderr } = runExport(
+    'status-passthrough.csv',
+    'status-passthrough.out.json',
+  );
+  assert.equal(status, 0, stderr);
+  assert.ok(existsSync(out), 'output file must exist');
+  const actual = JSON.parse(readFileSync(out, 'utf8'));
+  const expected = [
+    {
+      code: 'F-080',
+      name: '功能 M',
+      status: '規劃中',
+      entry: 'GET /api/m',
+      uiEntries: [],
+      release: 'R1',
+      approval: '待核准',
+    },
+    {
+      code: 'F-081',
+      name: '功能 N',
+      status: '已上線',
+      entry: 'GET /api/n',
+      uiEntries: ['btn-n'],
+      release: 'R1',
+      approval: '已核准',
+    },
+    {
+      code: 'F-082',
+      name: '功能 O',
+      status: '已移除',
+      entry: 'GET /api/o',
+      uiEntries: [],
+      release: 'R1',
+      approval: '移除已核准',
     },
   ];
   assert.deepEqual(actual, expected);
