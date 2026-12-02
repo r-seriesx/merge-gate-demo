@@ -388,6 +388,48 @@ test('bad-code.csv → fails; stderr names 功能代碼 and value; no output', (
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
+const NEWLINE_FIELD_CASES = [
+  { csv: 'newline-status.csv', header: 'Status' },
+  { csv: 'newline-code.csv', header: 'KAP_功能代碼' },
+  { csv: 'newline-entry.csv', header: 'KAP_入口' },
+  { csv: 'newline-release.csv', header: 'KAP_發布批次' },
+  { csv: 'newline-approval.csv', header: 'KAP_變更核准' },
+];
+
+for (const { csv, header } of NEWLINE_FIELD_CASES) {
+  test(`${csv} → fails; stderr names 「${header}」 and 列號; no output`, () => {
+    const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
+    assert.notEqual(status, 0);
+    const reason = failureReason(stderr, csv);
+    assert.match(reason, new RegExp(header.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(reason, /第\s*\d+\s*列/);
+    assert.ok(!existsSync(out), 'output file must not exist on failure');
+  });
+}
+
+const BAD_CODE_CASES = [
+  { csv: 'bad-code-F-.csv', needle: /F-/ },
+  { csv: 'bad-code-F-1a.csv', needle: /F-1a/ },
+  { csv: 'bad-code-F-01x.csv', needle: /F-01x/ },
+  { csv: 'bad-code-f-001.csv', needle: /f-001/ },
+  // 契約為 /^F-\d+$/，不得 trim 後再驗；前導空白必須失敗
+  { csv: 'bad-code-lead-space.csv', needle: /功能代碼|F-001/ },
+  { csv: 'bad-code-F001.csv', needle: /F001/ },
+  // 空字串不符合 F-\d+，必須失敗（不得默默略過）
+  { csv: 'bad-code-empty.csv', needle: /功能代碼|格式無效/ },
+];
+
+for (const { csv, needle } of BAD_CODE_CASES) {
+  test(`${csv} → fails; stderr names 功能代碼; no output`, () => {
+    const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
+    assert.notEqual(status, 0);
+    const reason = failureReason(stderr, csv);
+    assert.match(reason, /功能代碼/);
+    assert.match(reason, needle);
+    assert.ok(!existsSync(out), 'output file must not exist on failure');
+  });
+}
+
 test('empty-release.csv → fails; stderr names release and code; no output', () => {
   const { status, out, stderr } = runExport(
     'empty-release.csv',

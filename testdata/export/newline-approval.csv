@@ -1,0 +1,3 @@
+Name,Status,KAP_功能代碼,KAP_入口,KAP_介面入口,KAP_發布批次,KAP_變更核准,Technical reference,owner,使用說明,版本
+功能S,Released,F-501,GET /api/s,btn-s,R1,"已核准
+X",ref,own,說明,1
