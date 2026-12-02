@@ -1,0 +1,2 @@
+Name,Status,KAP_功能代碼,KAP_入口,KAP_介面入口,KAP_發布批次
+功能 I,Released,F-040,GET /api/i,btn-i,R1
