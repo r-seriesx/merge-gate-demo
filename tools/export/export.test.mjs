@@ -355,6 +355,18 @@ test('quote-span-rows.csv → fails; stderr mentions 引號; no output', () => {
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
+test('quote-swallow-rows.csv → fails; stderr mentions 換行/引號 and field; no output', () => {
+  const { status, out, stderr } = runExport(
+    'quote-swallow-rows.csv',
+    'quote-swallow-rows.out.json',
+  );
+  assert.notEqual(status, 0);
+  const reason = failureReason(stderr, 'quote-swallow-rows.csv');
+  assert.match(reason, /換行|引號/);
+  assert.match(reason, /Name|名稱/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
 test('bad-code.csv → fails; stderr names 功能代碼 and value; no output', () => {
   const { status, out, stderr } = runExport('bad-code.csv', 'bad-code.out.json');
   assert.notEqual(status, 0);
