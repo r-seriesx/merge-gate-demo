@@ -143,6 +143,24 @@ const TREE_CASES = [
     tokenRe: /F-001/,
   },
   {
+    name: 'rule1-test-line-comment',
+    exit: 1,
+    ruleN: 1,
+    tokenRe: /F-001/,
+  },
+  {
+    name: 'rule1-test-block-comment',
+    exit: 1,
+    ruleN: 1,
+    tokenRe: /F-001/,
+  },
+  {
+    name: 'rule1-route-commented',
+    exit: 1,
+    ruleN: 1,
+    tokenRe: /F-001/,
+  },
+  {
     name: 'rule2-silent-delete',
     exit: 1,
     base: true,
