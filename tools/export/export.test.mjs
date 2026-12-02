@@ -315,13 +315,15 @@ test('release.json current binds live releases from valid.csv', () => {
   }
 });
 
-test('unterminated-quote.csv → fails; stderr mentions 引號; no output', () => {
+test('unterminated-quote.csv → fails; stderr is 引號未收尾 (not 含換行); no output', () => {
   const { status, out, stderr } = runExport(
     'unterminated-quote.csv',
     'unterminated-quote.out.json',
   );
   assert.notEqual(status, 0);
-  assert.match(failureReason(stderr, 'unterminated-quote.csv'), /引號/);
+  const reason = failureReason(stderr, 'unterminated-quote.csv');
+  assert.match(reason, /引號未收尾/);
+  assert.doesNotMatch(reason, /含換行/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
@@ -355,27 +357,44 @@ test('quote-span-rows.csv → fails; stderr mentions 引號; no output', () => {
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
-test('quote-swallow-rows.csv → fails; stderr mentions 換行/引號 and field; no output', () => {
+test('quote-swallow-rows.csv → fails; stderr is 含換行 (not 引號未收尾); names Name; no output', () => {
   const { status, out, stderr } = runExport(
     'quote-swallow-rows.csv',
     'quote-swallow-rows.out.json',
   );
   assert.notEqual(status, 0);
   const reason = failureReason(stderr, 'quote-swallow-rows.csv');
-  assert.match(reason, /換行|引號/);
+  assert.match(reason, /含換行/);
+  assert.doesNotMatch(reason, /引號未收尾/);
   assert.match(reason, /Name|名稱/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
-test('extra-column-quote-span.csv → fails; stderr names ExtraThing or 引號 with row; no output', () => {
+test('extra-column-quote-span.csv → fails; stderr is 含換行; names ExtraThing and row; no output', () => {
   const { status, out, stderr } = runExport(
     'extra-column-quote-span.csv',
     'extra-column-quote-span.out.json',
   );
   assert.equal(status, 1);
   const reason = failureReason(stderr, 'extra-column-quote-span.csv');
-  assert.match(reason, /引號|ExtraThing/);
-  assert.match(reason, /列|[0-9]/);
+  assert.match(reason, /含換行/);
+  assert.doesNotMatch(reason, /引號未收尾/);
+  assert.match(reason, /ExtraThing/);
+  assert.match(reason, /第\s*\d+\s*列/);
+  assert.ok(!existsSync(out), 'output file must not exist on failure');
+});
+
+test('quote-closed-newline-name.csv → fails; stderr is 含換行 (quotes closed); no output', () => {
+  const { status, out, stderr } = runExport(
+    'quote-closed-newline-name.csv',
+    'quote-closed-newline-name.out.json',
+  );
+  assert.notEqual(status, 0);
+  const reason = failureReason(stderr, 'quote-closed-newline-name.csv');
+  assert.match(reason, /含換行/);
+  assert.doesNotMatch(reason, /引號未收尾/);
+  assert.match(reason, /Name/);
+  assert.match(reason, /第\s*\d+\s*列/);
   assert.ok(!existsSync(out), 'output file must not exist on failure');
 });
 
@@ -397,13 +416,35 @@ const NEWLINE_FIELD_CASES = [
 ];
 
 for (const { csv, header } of NEWLINE_FIELD_CASES) {
-  test(`${csv} → fails; stderr names 「${header}」 and 列號; no output`, () => {
+  test(`${csv} → fails; stderr is 含換行; names 「${header}」 and 列號; no output`, () => {
     const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
     assert.notEqual(status, 0);
     const reason = failureReason(stderr, csv);
+    assert.match(reason, /含換行/);
+    assert.doesNotMatch(reason, /引號未收尾/);
     assert.match(reason, new RegExp(header.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.match(reason, /第\s*\d+\s*列/);
     assert.ok(!existsSync(out), 'output file must not exist on failure');
+  });
+}
+
+const OK_QUOTE_CASES = [
+  'ok-escaped-quotes.csv',
+  'ok-comma-in-quotes.csv',
+  'ok-crlf.csv',
+];
+
+for (const csv of OK_QUOTE_CASES) {
+  test(`${csv} → success; output matches expected`, () => {
+    const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
+    assert.equal(status, 0, stderr);
+    assert.ok(existsSync(out), 'output file must exist');
+    const actual = JSON.parse(readFileSync(out, 'utf8'));
+    const expected = JSON.parse(
+      readFileSync(join(FIXTURES, csv.replace(/\.csv$/, '.expected.json')), 'utf8'),
+    );
+    assert.deepEqual(actual, expected);
+    assertKeyOrder(actual);
   });
 }
 
