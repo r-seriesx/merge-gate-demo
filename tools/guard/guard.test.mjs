@@ -142,6 +142,9 @@ for (const c of JSON_CASES) {
 const TREE_CASES = [
   { name: 'rule1-live-ok', exit: 0 },
   { name: 'crlf-rule1-live-ok', exit: 0 },
+  { name: 'rule1-route-prop-order', exit: 0 },
+  { name: 'rule1-route-extra-props', exit: 0 },
+  { name: 'rule1-route-lowercase', exit: 0 },
   {
     name: 'rule1-missing-route',
     exit: 1,
