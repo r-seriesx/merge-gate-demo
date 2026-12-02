@@ -450,6 +450,46 @@ test('破壞：拿掉仍為已上線判斷時 both-live 變紅', () => {
   }
 });
 
+test('破壞：--changed 只依換行切時 NUL 清單漏報', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-break-nul-'));
+  const broken = join(tmp, 'guard.mjs');
+  const src = readFileSync(SCRIPT, 'utf8');
+  const needle = "changedPaths = text.includes('\\0')";
+  assert.ok(src.includes("text.includes('\\0')"), '找不到 NUL 分支');
+  writeFileSync(
+    broken,
+    src.replace(
+      /changedPaths = text\.includes\('\\0'\)[\s\S]*?\.filter\(Boolean\);/,
+      `changedPaths = text
+            .split(/\\r?\\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);`,
+    ),
+  );
+  const changed = join(tmp, 'changed.txt');
+  writeFileSync(
+    changed,
+    Buffer.from('src/features/中文.js\0', 'utf8'),
+  );
+  try {
+    const r = spawnSync(
+      process.execPath,
+      [
+        broken,
+        join(ROOT, 'rule9-unicode-name', 'head'),
+        '--branch',
+        'feat/F-001',
+        '--changed',
+        changed,
+      ],
+      { encoding: 'utf8', cwd: REPO },
+    );
+    assert.equal(r.status, 0, `應漏報規則 9：${r.stderr}`);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('破壞：掃描只取最外層時 nested orphan 變綠', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'guard-break-outer-'));
   const broken = join(tmp, 'guard.mjs');

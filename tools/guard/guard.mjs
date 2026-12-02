@@ -437,10 +437,14 @@ function main() {
   let changedPaths = null;
   if (args.changed != null) {
     try {
-      changedPaths = readFileSync(args.changed, 'utf8')
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
+      const raw = readFileSync(args.changed);
+      const text = raw.toString('utf8');
+      changedPaths = text.includes('\0')
+        ? text.split('\0').map((l) => l.replace(/^\uFEFF/, '').trim()).filter(Boolean)
+        : text
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
     } catch {
       failContract('無法讀取 --changed');
     }

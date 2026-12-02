@@ -29,7 +29,7 @@ jobs:
             if [ ! -f "$BASE_DIR/release.json" ]; then
               printf '%s\n' '{"current":"R1"}' > "$BASE_DIR/release.json"
             fi
-            git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"
+            git -c core.quotePath=false diff --name-only -z "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"
             node tools/guard/guard.mjs . \
               --base "$BASE_DIR" \
               --branch "$PR_BRANCH" \
