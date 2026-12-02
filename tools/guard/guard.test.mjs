@@ -137,6 +137,12 @@ const TREE_CASES = [
     tokenRe: /F-001/,
   },
   {
+    name: 'rule1-tag-prefix',
+    exit: 1,
+    ruleN: 1,
+    tokenRe: /F-001/,
+  },
+  {
     name: 'rule2-silent-delete',
     exit: 1,
     base: true,
@@ -184,6 +190,12 @@ const TREE_CASES = [
   },
   {
     name: 'rule7-ui-untested',
+    exit: 1,
+    ruleN: 7,
+    tokenRe: /btn-a/,
+  },
+  {
+    name: 'rule7-ui-id-prefix',
     exit: 1,
     ruleN: 7,
     tokenRe: /btn-a/,
