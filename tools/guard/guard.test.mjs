@@ -31,14 +31,21 @@ function stripPaths(stderr, ...extra) {
   );
 }
 
+function runGuardRaw(argvTail) {
+  assert.ok(existsSync(SCRIPT), `ENOENT: 缺少 ${SCRIPT}`);
+  return spawnSync(process.execPath, [SCRIPT, ...argvTail], {
+    encoding: 'utf8',
+    cwd: REPO,
+  });
+}
+
 function runGuard(dir, opts = {}) {
   // node path/to/missing.mjs → MODULE_NOT_FOUND，不是 spawn ENOENT
-  assert.ok(existsSync(SCRIPT), `ENOENT: 缺少 ${SCRIPT}`);
-  const args = [SCRIPT, dir];
+  const args = [dir];
   if (opts.base) args.push('--base', opts.base);
   if (opts.branch) args.push('--branch', opts.branch);
   if (opts.changed) args.push('--changed', opts.changed);
-  return spawnSync(process.execPath, args, { encoding: 'utf8', cwd: REPO });
+  return runGuardRaw(args);
 }
 
 function assertOnlyRule(text, n) {
@@ -58,6 +65,8 @@ function assertCase(name, { status, stderr, error }, exit, checks = {}) {
   if (checks.ruleN != null) assertOnlyRule(text, checks.ruleN);
   if (checks.tokenRe) assert.match(text, checks.tokenRe);
   if (checks.tokenRe2) assert.match(text, checks.tokenRe2);
+  if (checks.notRe) assert.doesNotMatch(text, checks.notRe);
+  if (checks.notRe2) assert.doesNotMatch(text, checks.notRe2);
 }
 
 function firstFeature(caseName) {
@@ -81,12 +90,14 @@ const JSON_CASES = [
     exit: 2,
     re: /重複/,
     re2: /F-001/,
+    notRe: /缺/,
   },
   {
     name: 'missing-key',
     exit: 2,
     re: /缺/,
     re2: /approval/,
+    notRe: /重複/,
   },
   { name: 'extra-key', exit: 0 },
   {
@@ -109,6 +120,12 @@ const JSON_CASES = [
     re2: new RegExp(badCodeValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
   },
   {
+    name: 'empty-release',
+    exit: 2,
+    re: /格式|release/i,
+  },
+  { name: 'crlf-valid', exit: 0 },
+  {
     name: 'rule2-removed-not-approved',
     exit: 1,
     ruleN: 2,
@@ -124,6 +141,7 @@ for (const c of JSON_CASES) {
 
 const TREE_CASES = [
   { name: 'rule1-live-ok', exit: 0 },
+  { name: 'crlf-rule1-live-ok', exit: 0 },
   {
     name: 'rule1-missing-route',
     exit: 1,
@@ -276,3 +294,64 @@ test('規則9 略過根目錄契約檔 → exit 0', () => {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+const MISSING_BASE = join(ROOT, 'no-such-base-dir');
+const MISSING_CHANGED = join(ROOT, 'no-such-changed.txt');
+const VALID_DIR = join(ROOT, 'valid');
+
+const CLI_CASES = [
+  {
+    name: '缺 --base 值',
+    argv: [VALID_DIR, '--base'],
+    exit: 2,
+    re: /--base|缺/,
+  },
+  {
+    name: '缺 --branch 值',
+    argv: [VALID_DIR, '--branch'],
+    exit: 2,
+    re: /--branch|缺/,
+  },
+  {
+    name: '缺 --changed 值',
+    argv: [VALID_DIR, '--changed'],
+    exit: 2,
+    re: /--changed|缺/,
+  },
+  {
+    name: '只有 --branch',
+    argv: [VALID_DIR, '--branch', 'feat/F-001'],
+    exit: 2,
+    re: /--changed|成對|缺/,
+  },
+  {
+    name: '只有 --changed',
+    argv: [VALID_DIR, '--changed', join(ROOT, 'cli-changed-list.txt')],
+    exit: 2,
+    re: /--branch|成對|缺/,
+  },
+  {
+    name: '不存在的 --base',
+    argv: [VALID_DIR, '--base', MISSING_BASE],
+    exit: 2,
+    re: /無法讀取|不存在|缺/,
+  },
+  {
+    name: '不存在的 --changed',
+    argv: [
+      VALID_DIR,
+      '--branch',
+      'feat/F-001',
+      '--changed',
+      MISSING_CHANGED,
+    ],
+    exit: 2,
+    re: /無法讀取|--changed/,
+  },
+];
+
+for (const c of CLI_CASES) {
+  test(`CLI ${c.name} → exit ${c.exit}`, () => {
+    assertCase(c.name, runGuardRaw(c.argv), c.exit, c);
+  });
+}
