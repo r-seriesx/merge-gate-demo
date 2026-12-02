@@ -94,6 +94,9 @@ export function parseCsv(text) {
     i += 1;
   }
 
+  if (inQuotes) {
+    fail('CSV 引號欄位未收尾');
+  }
   pushFinalRecord(rows, row, field, inQuotes);
   dropEmptyRowFromTrailingNewline(rows);
   return rows;
