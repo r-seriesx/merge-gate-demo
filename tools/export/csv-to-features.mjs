@@ -30,6 +30,16 @@ const APPROVAL_SET = new Set(['待核准', '已核准', '移除已核准']);
 
 const CODE_RE = /^F-\d+$/;
 
+/** Mapped fields that must not contain newlines (uiEntries may). */
+const NO_NEWLINE_HEADERS = [
+  'Name',
+  'Status',
+  'KAP_功能代碼',
+  'KAP_入口',
+  'KAP_發布批次',
+  'KAP_變更核准',
+];
+
 /** Strip UTF-8 BOM and parse RFC4180-ish CSV into string[][]. */
 export function parseCsv(text) {
   const input = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
@@ -51,6 +61,12 @@ export function parseCsv(text) {
         }
         inQuotes = false;
         i += 1;
+        if (i < input.length) {
+          const next = input[i];
+          if (next !== ',' && next !== '\r' && next !== '\n') {
+            fail('CSV 引號欄位結束後出現非法字元');
+          }
+        }
         continue;
       }
       field += ch;
@@ -171,6 +187,13 @@ export function rowsToFeatures(rows) {
       const idx = col(name);
       return idx < cells.length ? cells[idx] ?? '' : '';
     };
+
+    for (const header of NO_NEWLINE_HEADERS) {
+      const raw = String(cell(header));
+      if (/[\r\n]/.test(raw)) {
+        fail(`第 ${r + 1} 列欄位「${header}」含換行`);
+      }
+    }
 
     const codeRaw = cell('KAP_功能代碼');
     const code = String(codeRaw).trim();
