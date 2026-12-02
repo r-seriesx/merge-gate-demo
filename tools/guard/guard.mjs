@@ -154,10 +154,15 @@ function stripComments(src) {
 
 function parseRoutes(text) {
   const out = [];
-  const re = /method:\s*['"](\w+)['"]\s*,\s*path:\s*['"]([^'"]+)['"]/g;
-  let m;
   const src = stripComments(text);
-  while ((m = re.exec(src))) out.push(`${m[1]} ${m[2]}`);
+  const objRe = /\{[^{}]*\}/g;
+  let m;
+  while ((m = objRe.exec(src))) {
+    const body = m[0];
+    const method = body.match(/\bmethod\s*:\s*['"](\w+)['"]/i);
+    const path = body.match(/\bpath\s*:\s*['"]([^'"]+)['"]/);
+    if (method && path) out.push(`${method[1].toUpperCase()} ${path[1]}`);
+  }
   return out;
 }
 
