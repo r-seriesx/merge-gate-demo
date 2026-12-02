@@ -1,0 +1,28 @@
+# csv-to-features
+
+把 Notion 匯出的 CSV 轉成 `features.json`。
+
+## 用法
+
+```bash
+node tools/export/csv-to-features.mjs <csv> -o <out>
+```
+
+## 欄位對應
+
+| CSV 欄 | Feature 鍵 |
+| --- | --- |
+| KAP_功能代碼 | code |
+| Name | name |
+| Status | status |
+| KAP_入口 | entry |
+| KAP_介面入口 | uiEntries |
+| KAP_發布批次 | release |
+| KAP_變更核准 | approval |
+
+其餘欄位忽略。缺任一必要欄即失敗。Status：`Not Started` / `In progress` / `Review` → `規劃中`；`Released` → `已上線`；`Deprecated` → `已移除`；中文狀態原樣通過。
+
+## 結束碼
+
+- `0`：成功，寫入 JSON 陣列（2 空白縮排，結尾換行）
+- 非 `0`：失敗，原因寫到 stderr；不建立也不覆寫輸出檔
