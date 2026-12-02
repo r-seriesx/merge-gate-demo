@@ -450,6 +450,37 @@ test('bad-code-empty.csv → empty code row skipped; keeps F-600 only', () => {
   assertKeyOrder(actual);
 });
 
+const SKIP_SUCCESS_CASES = [
+  'skip-code-empty-others.csv',
+  'skip-blank-line-mid.csv',
+  'skip-commas-mid.csv',
+  'skip-commas-eof.csv',
+  'skip-name-only.csv',
+  'skip-whitespace-line.csv',
+  'skip-code-whitespace.csv',
+  'skip-trailing-empty-lf.csv',
+  'skip-trailing-empty-crlf.csv',
+  'skip-no-trailing-nl.csv',
+];
+
+for (const csv of SKIP_SUCCESS_CASES) {
+  test(`${csv} → exit 0; output matches expected; skipped rows absent`, () => {
+    const { status, out, stderr } = runExport(csv, `${csv}.out.json`);
+    assert.equal(status, 0, stderr);
+    assert.ok(existsSync(out), 'output file must exist');
+    const actual = JSON.parse(readFileSync(out, 'utf8'));
+    const expected = JSON.parse(
+      readFileSync(join(FIXTURES, csv.replace(/\.csv$/, '.expected.json')), 'utf8'),
+    );
+    assert.deepEqual(actual, expected);
+    assertKeyOrder(actual);
+    assert.ok(
+      !actual.some((f) => /skip|Skip|WS|僅有|空白/i.test(f.name)),
+      'skipped rows must not appear in output',
+    );
+  });
+}
+
 test('empty-release.csv → fails; stderr names release and code; no output', () => {
   const { status, out, stderr } = runExport(
     'empty-release.csv',
