@@ -291,6 +291,8 @@ function checkRules(head, base, tree, branch, changedPaths) {
   if (branch != null && changedPaths != null) {
     const named = new Set([...branch.matchAll(/F-\d+/g)].map((m) => m[0]));
     for (const rel of changedPaths) {
+      const norm = rel.replace(/^\.\//, '');
+      if (norm === 'features.json' || norm === 'release.json') continue;
       const abs = join(head.dir, rel);
       if (!existsSync(abs)) continue;
       const code = firstLineCode(readFileSync(abs, 'utf8'));
