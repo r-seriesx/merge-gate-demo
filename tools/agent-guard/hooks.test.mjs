@@ -332,3 +332,81 @@ test('setup from subdirectory and linked worktree still configures common state'
   assert.equal(runCli(wt, ['setup']).status, 0);
   assert.equal(hooksPath(wt), HOOKS_REL);
 });
+
+const ZERO = '0'.repeat(40);
+
+function runPrePush(repo, localRef, localSha, remoteRef, remoteSha) {
+  return spawnSync(
+    process.execPath,
+    [join(repo, 'tools/agent-guard/hook.mjs'), 'pre-push'],
+    {
+      cwd: repo,
+      encoding: 'utf8',
+      input: `${localRef} ${localSha} ${remoteRef} ${remoteSha}\n`,
+    },
+  );
+}
+
+test('pre-push root commit: compliant passes, violating blocked (head-only)', () => {
+  assert.ok(existsSync(HOOK_SRC));
+  const okRepo = initRepo();
+  installTooling(okRepo);
+  commitTree(okRepo, LIVE_OK, 'root-ok');
+  const okSha = git(okRepo, ['rev-parse', 'HEAD']).stdout.trim();
+  const ok = runPrePush(okRepo, 'refs/heads/main', okSha, 'refs/heads/main', ZERO);
+  assert.equal(ok.status, 0, out(ok));
+  assert.doesNotMatch(out(ok), /merge-base|父提交|已中止/);
+
+  const badRepo = initRepo();
+  installTooling(badRepo);
+  commitTree(badRepo, LIVE_BAD, 'root-bad');
+  const badSha = git(badRepo, ['rev-parse', 'HEAD']).stdout.trim();
+  const bad = runPrePush(badRepo, 'refs/heads/main', badSha, 'refs/heads/main', ZERO);
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /規則/);
+  assert.doesNotMatch(out(bad), /merge-base|父提交|已中止/);
+});
+
+test('pre-push new branch: silent delete then harmless commit still blocked', () => {
+  assert.ok(existsSync(HOOK_SRC));
+  const repo = initRepo();
+  installTooling(repo);
+  commitTree(repo, LIVE_OK, 'main-ok');
+  const bare = tmp('bare-');
+  assert.equal(git(bare, ['init', '--bare']).status, 0);
+  assert.equal(git(repo, ['remote', 'add', 'origin', bare]).status, 0);
+  assert.equal(git(repo, ['push', '-u', 'origin', 'HEAD:main'], gitEnv()).status, 0);
+  assert.equal(
+    git(repo, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main']).status,
+    0,
+  );
+
+  assert.equal(git(repo, ['checkout', '-b', 'feature/sneak']).status, 0);
+  // head 單獨合規（空功能表），但相對 main 是非法移除；只比 local^ 會漏掉
+  writeFileSync(join(repo, 'features.json'), '[]\n');
+  writeFileSync(join(repo, 'release.json'), readFileSync(join(LIVE_OK, 'release.json')));
+  rmSync(join(repo, 'src'), { recursive: true, force: true });
+  rmSync(join(repo, 'tests'), { recursive: true, force: true });
+  mkdirSync(join(repo, 'src/routes'), { recursive: true });
+  mkdirSync(join(repo, 'src/features'), { recursive: true });
+  mkdirSync(join(repo, 'src/ui'), { recursive: true });
+  mkdirSync(join(repo, 'tests'), { recursive: true });
+  writeFileSync(join(repo, 'src/routes/index.js'), '// empty\n');
+  assert.equal(git(repo, ['add', '-A']).status, 0);
+  assert.equal(git(repo, ['commit', '-m', 'silent-delete'], gitEnv()).status, 0);
+  writeFileSync(join(repo, 'harmless.txt'), 'ok\n');
+  assert.equal(git(repo, ['add', 'harmless.txt']).status, 0);
+  assert.equal(git(repo, ['commit', '-m', 'harmless'], gitEnv()).status, 0);
+
+  const tip = git(repo, ['rev-parse', 'HEAD']).stdout.trim();
+  // 舊行為只比 local^：head 單獨合規會放行；應對 origin/main merge-base 擋規則 2
+  const r = runPrePush(
+    repo,
+    'refs/heads/feature/sneak',
+    tip,
+    'refs/heads/feature/sneak',
+    ZERO,
+  );
+  assert.notEqual(r.status, 0, out(r));
+  assert.match(r.stderr, /規則\s*2|非法移除/);
+});
