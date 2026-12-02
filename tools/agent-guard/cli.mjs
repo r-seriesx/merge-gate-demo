@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import {
   existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 const USAGE = `用法: node tools/agent-guard/cli.mjs <subcommand>
 子命令: setup | doctor | uninstall | init
@@ -39,7 +39,32 @@ function resolveGitDir(cwd = process.cwd()) {
     ['rev-parse', '--path-format=absolute', '--git-common-dir'],
     { cwd, encoding: 'utf8' },
   );
-  return r.status === 0 ? r.stdout.trim() : null;
+  if (r.status !== 0) return { ok: false, reason: 'not-git' };
+  const lines = r.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length !== 1 || !isAbsolute(lines[0])) {
+    return {
+      ok: false,
+      reason: 'path-format',
+      detail: lines.join(' | ') || '(空)',
+    };
+  }
+  return { ok: true, gitDir: lines[0] };
+}
+
+function requireGitDir() {
+  const resolved = resolveGitDir();
+  if (resolved.ok) return { gitDir: resolved.gitDir, code: 0 };
+  if (resolved.reason === 'path-format') {
+    process.stderr.write(
+      '錯誤: git 版本過舊或不支援 --path-format=absolute（需 Git ≥ 2.31）。' +
+        `取得的路徑不是單行絕對路徑: ${resolved.detail}\n`,
+    );
+    return { gitDir: null, code: 2 };
+  }
+  process.stderr.write(
+    '錯誤: 目前目錄不是 git 儲存庫。請在 git 專案根目錄執行。\n',
+  );
+  return { gitDir: null, code: 1 };
 }
 
 function statePath(gitDir) {
@@ -102,13 +127,8 @@ const DOCTOR_CHECKS = [
 ];
 
 function cmdSetup() {
-  const gitDir = resolveGitDir();
-  if (!gitDir) {
-    process.stderr.write(
-      '錯誤: 目前目錄不是 git 儲存庫。請在 git 專案根目錄執行 setup。\n',
-    );
-    return 1;
-  }
+  const { gitDir, code } = requireGitDir();
+  if (!gitDir) return code;
   const info = readState(gitDir);
   if (info.isDir) {
     process.stderr.write(`錯誤: 狀態檔路徑是目錄，無法安裝: ${info.path}\n`);
@@ -125,11 +145,8 @@ function cmdSetup() {
 }
 
 function cmdDoctor() {
-  const gitDir = resolveGitDir();
-  if (!gitDir) {
-    process.stderr.write('錯誤: 目前目錄不是 git 儲存庫。\n');
-    return 1;
-  }
+  const { gitDir, code } = requireGitDir();
+  if (!gitDir) return code;
   const info = readState(gitDir);
   if (info.isDir) {
     process.stdout.write(
@@ -159,11 +176,8 @@ function cmdDoctor() {
 }
 
 function cmdUninstall() {
-  const gitDir = resolveGitDir();
-  if (!gitDir) {
-    process.stderr.write('錯誤: 目前目錄不是 git 儲存庫。\n');
-    return 1;
-  }
+  const { gitDir, code } = requireGitDir();
+  if (!gitDir) return code;
   const dir = join(gitDir, 'agent-guard');
   if (!existsSync(dir)) {
     process.stdout.write('未安裝，無需移除\n');
