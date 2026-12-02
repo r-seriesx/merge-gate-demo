@@ -417,3 +417,48 @@ test('破壞：拿掉仍為已上線判斷時 both-live 變紅', () => {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('破壞：還原 [^{}] 路由掃描時 nested-handler 變紅', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'guard-break-routes-'));
+  const broken = join(tmp, 'guard.mjs');
+  const src = readFileSync(SCRIPT, 'utf8');
+  assert.ok(
+    src.includes('function extractBraceObjects'),
+    '找不到平衡括號掃描',
+  );
+  const reverted = src.replace(
+    /function parseRoutes\(text\) \{[\s\S]*?\n\}/,
+    `function parseRoutes(text) {
+  const out = [];
+  const src = stripComments(text);
+  const objRe = /\\{[^{}]*\\}/g;
+  let m;
+  while ((m = objRe.exec(src))) {
+    const body = m[0];
+    const method = body.match(/\\bmethod\\s*:\\s*['"](\\w+)['"]/i);
+    const path = body.match(/\\bpath\\s*:\\s*['"]([^'"]+)['"]/);
+    if (method && path) out.push(\`\${method[1].toUpperCase()} \${path[1]}\`);
+  }
+  return out;
+}`,
+  );
+  assert.notEqual(reverted, src, '必須替換 parseRoutes');
+  writeFileSync(broken, reverted);
+  try {
+    for (const name of [
+      'rule1-route-nested-handler',
+      'rule1-route-nested-reordered',
+    ]) {
+      const r = spawnSync(
+        process.execPath,
+        [broken, join(ROOT, name, 'head')],
+        { encoding: 'utf8', cwd: REPO },
+      );
+      assert.equal(r.status, 1, `${name}: ${r.stderr}`);
+      assert.match(r.stderr, /規則\s*1/);
+      assert.match(r.stderr, /F-001/);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

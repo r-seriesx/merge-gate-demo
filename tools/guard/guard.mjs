@@ -152,13 +152,56 @@ function stripComments(src) {
   return out;
 }
 
+/** 以平衡括號取出物件區塊，字串內括號不計層級 */
+function extractBraceObjects(src) {
+  const out = [];
+  let i = 0;
+  while (i < src.length) {
+    if (src[i] !== '{') {
+      i++;
+      continue;
+    }
+    const start = i;
+    let depth = 0;
+    let j = i;
+    while (j < src.length) {
+      const c = src[j];
+      if (c === "'" || c === '"' || c === '`') {
+        const q = c;
+        j++;
+        while (j < src.length) {
+          if (src[j] === '\\' && j + 1 < src.length) {
+            j += 2;
+            continue;
+          }
+          if (src[j] === q) {
+            j++;
+            break;
+          }
+          j++;
+        }
+        continue;
+      }
+      if (c === '{') depth++;
+      else if (c === '}') {
+        depth--;
+        if (depth === 0) {
+          out.push(src.slice(start, j + 1));
+          j++;
+          break;
+        }
+      }
+      j++;
+    }
+    i = j > i ? j : i + 1;
+  }
+  return out;
+}
+
 function parseRoutes(text) {
   const out = [];
   const src = stripComments(text);
-  const objRe = /\{[^{}]*\}/g;
-  let m;
-  while ((m = objRe.exec(src))) {
-    const body = m[0];
+  for (const body of extractBraceObjects(src)) {
     const method = body.match(/\bmethod\s*:\s*['"](\w+)['"]/i);
     const path = body.match(/\bpath\s*:\s*['"]([^'"]+)['"]/);
     if (method && path) out.push(`${method[1].toUpperCase()} ${path[1]}`);
