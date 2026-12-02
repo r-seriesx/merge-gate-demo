@@ -246,12 +246,17 @@ test('2f: doctor green after setup with intact hooks', () => {
 test('3: preexisting our hooksPath — uninstall does not unset', () => {
   const repo = initRepo();
   installTooling(repo);
-  assert.equal(git(repo, ['config', '--local', 'core.hooksPath', HOOKS_REL]).status, 0);
+  // 用絕對路徑預設，uninstall 若誤 set 成相對路徑或 unset 都會被抓到
+  const absHooks = join(repo, HOOKS_REL);
+  mkdirSync(absHooks, { recursive: true });
+  assert.equal(git(repo, ['config', '--local', 'core.hooksPath', absHooks]).status, 0);
   assert.equal(runCli(repo, ['setup']).status, 0);
   const st = readState(repo);
   assert.equal(st.preexisting, true);
+  const cfgBefore = readFileSync(join(repo, '.git', 'config'));
   assert.equal(runCli(repo, ['uninstall']).status, 0);
-  assert.equal(hooksPath(repo), HOOKS_REL);
+  assert.equal(hooksPath(repo), absHooks);
+  assert.deepEqual(readFileSync(join(repo, '.git', 'config')), cfgBefore);
 });
 
 test('3b: suffix-alike foreign path is not treated as ours', () => {
@@ -412,33 +417,40 @@ test('8a: pre-commit uses HEAD as base not index (silent delete blocked)', () =>
   assert.match(r.stderr, /規則\s*2|非法移除/);
 });
 
-test('8b: empty changed list still runs guard with real diff names', () => {
+test('8b: changed list must include staged paths (rule 9)', () => {
+  // 空 changed 會讓規則 9 失效而誤放行；必須寫入真實 diff 名稱
   const repo = initRepo();
   installTooling(repo);
   commitOk(repo, 'live');
-  silentDeleteIndex(repo);
-  // even if someone cleared changed.txt logic, hook must still block via real diff
+  assert.equal(git(repo, ['checkout', '-B', 'main']).status, 0);
+  writeFileSync(join(repo, 'src/features/extra.js'), '// F-001\nexport const x = 1;\n');
+  assert.equal(git(repo, ['add', 'src/features/extra.js']).status, 0);
   const r = runHook(repo, 'pre-commit');
   assert.notEqual(r.status, 0, out(r));
+  assert.match(r.stderr, /規則\s*9/);
 });
 
-test('8c: pre-push uses actual branch name not hardcoded main', () => {
+test('8c: pre-commit／pre-push 使用實際分支名（非寫死 main）', () => {
   const repo = initRepo();
   installTooling(repo);
   commitOk(repo, 'live');
-  assert.equal(git(repo, ['checkout', '-b', 'feature/not-main']).status, 0);
-  silentDeleteIndex(repo);
-  assert.equal(git(repo, ['commit', '-m', 'bad'], gitEnv()).status, 0);
+  // 分支名含 F-001：規則 9 應放行與此碼相符的變更；若寫死 main 會誤擋
+  assert.equal(git(repo, ['checkout', '-b', 'fix/F-001']).status, 0);
+  writeFileSync(join(repo, 'src/features/extra.js'), '// F-001\nexport const x = 1;\n');
+  assert.equal(git(repo, ['add', 'src/features/extra.js']).status, 0);
+  const pre = runHook(repo, 'pre-commit');
+  assert.equal(pre.status, 0, out(pre));
+  assert.equal(git(repo, ['commit', '-m', 'ok-f001'], gitEnv()).status, 0);
+
   const tip = git(repo, ['rev-parse', 'HEAD']).stdout.trim();
   const parent = git(repo, ['rev-parse', 'HEAD^']).stdout.trim();
-  const r = runHook(
+  const push = runHook(
     repo,
     'pre-push',
     ['origin'],
-    `refs/heads/feature/not-main ${tip} refs/heads/feature/not-main ${parent}\n`,
+    `refs/heads/fix/F-001 ${tip} refs/heads/fix/F-001 ${parent}\n`,
   );
-  assert.notEqual(r.status, 0, out(r));
-  assert.match(r.stderr, /規則/);
+  assert.equal(push.status, 0, out(push));
 });
 
 test('8d: existing remote branch uses merge-base not local^', () => {
