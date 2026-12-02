@@ -291,6 +291,45 @@ const FAKE_YMLS = [
       'if [ "${{ github.event_name }}" = "pull_request" ]; then',
     ),
   ),
+  mutate('--changed /dev/null', (y) =>
+    y.replace('--changed "$CHANGED"', '--changed /dev/null'),
+  ),
+  mutate('--changed 空字串', (y) =>
+    y.replace('--changed "$CHANGED"', '--changed ""'),
+  ),
+  mutate('--base 改成 .', (y) =>
+    y.replace('--base "$BASE_DIR"', '--base .'),
+  ),
+  mutate('拿掉 git worktree add', (y) =>
+    y.replace(
+      '            git worktree add --detach "$BASE_DIR" "$BASE_SHA"\n',
+      '',
+    ),
+  ),
+  mutate('worktree 用 HEAD 當 base', (y) =>
+    y.replace(
+      'git worktree add --detach "$BASE_DIR" "$BASE_SHA"',
+      'git worktree add --detach "$BASE_DIR" HEAD',
+    ),
+  ),
+  mutate('diff 兩端都用 BASE_SHA', (y) =>
+    y.replace(
+      'git -c core.quotePath=false diff --name-only -z "${BASE_SHA}...${HEAD_SHA}" > "$CHANGED"',
+      'git -c core.quotePath=false diff --name-only -z "${BASE_SHA}...${BASE_SHA}" > "$CHANGED"',
+    ),
+  ),
+  mutate('guard 路徑改成 .bak', (y) =>
+    y.replace(
+      'node tools/guard/guard.mjs . \\',
+      'node tools/guard/guard.mjs.bak . \\',
+    ),
+  ),
+  mutate('push 路徑只 echo 0', (y) =>
+    y.replace(
+      'else\n            node tools/guard/guard.mjs .',
+      'else\n            echo 0',
+    ),
+  ),
 ];
 
 test('根目錄 features.json／release.json 通過 guard 結束碼 0', () => {
